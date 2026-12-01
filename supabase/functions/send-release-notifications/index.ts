@@ -132,11 +132,11 @@ serve(async (req) => {
   const userIds = [...new Set((subs || []).map((s) => s.user_id))];
   if (!userIds.length) return new Response("Aucun abonné", { status: 200 });
 
-  // ---- Wrapped annuel : notification unique le 30 décembre ----
+  // ---- Wrapped annuel : notification unique le 20 décembre ----
   // Ce cron tourne 5x/jour ; wrapped_notifications_sent (clé primaire
   // user_id+year) garantit qu'un seul envoi passe, même si ce bloc
-  // s'exécute plusieurs fois le 30 décembre.
-  if (today.endsWith("-12-30")) {
+  // s'exécute plusieurs fois le 20 décembre.
+  if (today.endsWith("-12-20")) {
     const wrappedYear = Number(today.slice(0, 4));
     for (const userId of userIds) {
       const { error } = await supabase

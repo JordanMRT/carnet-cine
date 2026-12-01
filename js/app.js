@@ -467,8 +467,8 @@ function displayName() {
   return username || App.session?.user?.email?.split("@")[0] || "Toi";
 }
 
-// Fenêtre de visibilité du Wrapped : du 30 décembre (jour de sortie, voir
-// send-release-notifications) au 30 janvier suivant inclus, ~1 mois comme
+// Fenêtre de visibilité du Wrapped : du 20 décembre (jour de sortie, voir
+// send-release-notifications) au 20 janvier suivant inclus, ~1 mois comme
 // convenu. Retourne l'année à afficher, ou null si on est hors fenêtre
 // (le bouton doit alors être masqué).
 function activeWrappedYear() {
@@ -476,8 +476,8 @@ function activeWrappedYear() {
   const y = now.getFullYear();
   const m = now.getMonth();
   const d = now.getDate();
-  if (m === 11 && d >= 30) return y;
-  if (m === 0 && d <= 30) return y - 1;
+  if (m === 11 && d >= 20) return y;
+  if (m === 0 && d <= 20) return y - 1;
   return null;
 }
 
