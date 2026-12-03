@@ -272,3 +272,160 @@ alter table wrapped_notifications_sent enable row level security;
 -- Même raisonnement que sent_notifications : écrite uniquement par
 -- l'Edge Function via service_role, RLS activée sans policy = accès
 -- client direct bloqué.
+-- ============================================
+-- WRAPPED — statistiques annuelles calculées en SQL (RPC)
+-- ============================================
+-- Appel côté client : supabase.rpc('wrapped_stats', { p_year: 2026 })
+--
+-- SÉCURITÉ : la fonction ne prend volontairement AUCUN user_id en paramètre.
+-- Elle lit l'identité dans le JWT (auth.uid()), donc personne ne peut
+-- demander le Wrapped de quelqu'un d'autre. En plus :
+--  - security invoker : la RLS de diary_entries / library reste appliquée ;
+--  - l'accès est retiré à anon (non connecté) et public ;
+--  - sans utilisateur connecté, la fonction lève une erreur.
+--
+-- FENÊTRE : snapshot figé du 1er janvier au 19 décembre de p_year
+-- (le 20 décembre = sortie du Wrapped, voir activeWrappedYear()).
+-- La comparaison avec n-1 utilise la même fenêtre, un an plus tôt.
+--
+-- Les genres sont renvoyés en ids TMDB : le nom se résout côté client
+-- (App.genreMaps), comme dans Stats.computeForYear.
+create or replace function wrapped_stats(p_year int)
+returns jsonb
+language plpgsql
+stable
+security invoker
+set search_path = public
+as $$
+declare
+  v_uid    uuid := auth.uid();
+  v_start  date := make_date(p_year, 1, 1);
+  v_end    date := make_date(p_year, 12, 19);
+  v_pstart date := make_date(p_year - 1, 1, 1);
+  v_pend   date := make_date(p_year - 1, 12, 19);
+  v_result jsonb;
+begin
+  if v_uid is null then
+    raise exception 'Authentification requise' using errcode = '28000';
+  end if;
+
+  with
+  y as (
+    select * from diary_entries
+    where user_id = v_uid and watched_date between v_start and v_end
+  ),
+  -- une ligne par œuvre vue dans l'année
+  works as (
+    select distinct on (media_type, tmdb_id)
+           media_type, tmdb_id, title, poster_path, genres,
+           max(watched_date) over (partition by media_type, tmdb_id) as last_date
+    from y
+    where tmdb_id is not null
+    order by media_type, tmdb_id, (poster_path is null), watched_date desc
+  ),
+  -- note par œuvre : film = meilleure note du journal de l'année ;
+  -- série = note de la série (series_rating, sinon avg_rating), comme Stats.compute()
+  rated as (
+    select w.*,
+      case when w.media_type = 'movie'
+        then (select max(e.rating) from y e where e.media_type = 'movie' and e.tmdb_id = w.tmdb_id)
+        else (select coalesce(l.series_rating, l.avg_rating) from library l
+              where l.user_id = v_uid and l.media_type = 'tv' and l.tmdb_id = w.tmdb_id)
+      end as rating
+    from works w
+  ),
+  -- date de fin d'une série = jour où son dernier épisode a été vu pour la
+  -- 1re fois (insensible aux revisionnages), si la série est "terminée"
+  first_watch as (
+    select tmdb_id, season, episode, min(watched_date) as d
+    from diary_entries
+    where user_id = v_uid and media_type = 'tv' and tmdb_id is not null
+    group by tmdb_id, season, episode
+  ),
+  completion as (
+    select f.tmdb_id, max(f.d) as done_on
+    from first_watch f
+    join library l
+      on l.user_id = v_uid and l.media_type = 'tv' and l.tmdb_id = f.tmdb_id and l.status = 'completed'
+    group by f.tmdb_id
+  ),
+  monthly as (
+    select m.n as month, coalesce(c.cnt, 0) as cnt
+    from generate_series(1, 12) as m(n)
+    left join (
+      select extract(month from watched_date)::int as mo, count(*) as cnt
+      from y group by 1
+    ) c on c.mo = m.n
+  ),
+  prev as (
+    select count(*) as entries, coalesce(sum(runtime_minutes), 0) as minutes
+    from diary_entries
+    where user_id = v_uid and watched_date between v_pstart and v_pend
+  )
+  select jsonb_build_object(
+    'year', p_year,
+    'window_end', v_end,
+    'total_entries', (select count(*) from y),
+    'movies_count', (select count(*) from y where media_type = 'movie'),
+    'episodes_count', (select count(*) from y where media_type = 'tv'),
+    'total_minutes', (select coalesce(sum(runtime_minutes), 0) from y),
+    'shows_completed', (select count(*) from completion where done_on between v_start and v_end),
+    'monthly', (select jsonb_agg(cnt order by month) from monthly),
+    'peak_month', (select month from monthly where cnt > 0 order by cnt desc, month limit 1),
+    'fav_weekday', (
+      select jsonb_build_object('isodow', dow, 'count', cnt)
+      from (select extract(isodow from watched_date)::int as dow, count(*) as cnt
+            from y group by 1 order by cnt desc, dow limit 1) s
+    ),
+    'record_day', (
+      select jsonb_build_object('date', d, 'entries', n, 'minutes', mins)
+      from (select watched_date as d, count(*) as n, coalesce(sum(runtime_minutes), 0) as mins
+            from y group by watched_date order by mins desc, n desc, d desc limit 1) s
+    ),
+    'top_genres', (
+      select coalesce(jsonb_agg(jsonb_build_object('id', g, 'count', cnt) order by cnt desc, g), '[]'::jsonb)
+      from (select g, count(*) as cnt
+            from works, unnest(genres) as g
+            group by g order by cnt desc, g limit 4) s
+    ),
+    'top_rated', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+               'title', title, 'mediaType', media_type, 'tmdbId', tmdb_id,
+               'rating', rating, 'posterPath', poster_path)
+             order by rating desc, last_date desc), '[]'::jsonb)
+      from (select * from rated where rating is not null
+            order by rating desc, last_date desc limit 4) s
+    ),
+    'avg_rating', (select round(avg(rating), 1) from rated where rating is not null),
+    'most_rewatched', (
+      select jsonb_build_object(
+               'title', title, 'mediaType', media_type, 'tmdbId', tmdb_id,
+               'posterPath', poster_path, 'count', cnt)
+      from (select media_type, tmdb_id,
+                   (array_agg(title order by watched_date desc))[1] as title,
+                   (array_agg(poster_path order by (poster_path is null), watched_date desc))[1] as poster_path,
+                   count(*) as cnt, max(watched_date) as last_date
+            from y where rewatch and tmdb_id is not null
+            group by media_type, tmdb_id
+            order by cnt desc, last_date desc limit 1) s
+    ),
+    'poster_pool', (
+      select coalesce(jsonb_agg(jsonb_build_object(
+               'title', title, 'mediaType', media_type, 'tmdbId', tmdb_id, 'posterPath', poster_path)
+             order by coalesce(rating, 0) desc, last_date desc), '[]'::jsonb)
+      from (select * from rated where poster_path is not null
+            order by coalesce(rating, 0) desc, last_date desc limit 12) s
+    ),
+    'previous', (
+      select case when entries = 0 then null
+                  else jsonb_build_object('total_entries', entries, 'total_minutes', minutes) end
+      from prev
+    )
+  ) into v_result;
+
+  return v_result;
+end;
+$$;
+
+revoke all on function wrapped_stats(int) from public, anon;
+grant execute on function wrapped_stats(int) to authenticated;

@@ -114,9 +114,9 @@ serve(async (req) => {
     if (!testSubs?.length) return new Response("Aucun abonnement pour cet utilisateur", { status: 404 });
 
     const payload = {
-      title: "Ceci est un test 🦋",
-      body: "Si cette notification apparaît, alors toute la logique fonctionne.",
-      url: "#/upcoming",
+      title: body.title ?? "Ceci est un test 🦋",
+      body: body.body ?? "Si cette notification apparaît, alors toute la logique fonctionne.",
+      url: body.url ?? "#/upcoming",
     };
     for (const sub of testSubs) {
       await webpush.sendNotification(
