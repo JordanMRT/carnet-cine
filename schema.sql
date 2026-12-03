@@ -349,6 +349,23 @@ begin
       on l.user_id = v_uid and l.media_type = 'tv' and l.tmdb_id = f.tmdb_id and l.status = 'completed'
     group by f.tmdb_id
   ),
+  -- Lots d'insertion : un import, un rattrapage d'épisodes ("marquer les N
+  -- précédents") ou une correction en masse écrivent plusieurs lignes d'un
+  -- coup, donc avec exactement le même created_at (now() d'une seule
+  -- requête). Un vrai visionnage a son propre horodatage. Ces lots sont
+  -- exclus du RECORD sur une journée uniquement : leur date est celle de la
+  -- correction, pas d'un vrai marathon.
+  bulk_ts as (
+    select created_at
+    from diary_entries
+    where user_id = v_uid and created_at is not null
+    group by created_at
+    having count(*) >= 3
+  ),
+  y_real as (
+    select * from y
+    where created_at is null or created_at not in (select created_at from bulk_ts)
+  ),
   monthly as (
     select m.n as month, coalesce(c.cnt, 0) as cnt
     from generate_series(1, 12) as m(n)
@@ -380,7 +397,7 @@ begin
     'record_day', (
       select jsonb_build_object('date', d, 'entries', n, 'minutes', mins)
       from (select watched_date as d, count(*) as n, coalesce(sum(runtime_minutes), 0) as mins
-            from y group by watched_date order by mins desc, n desc, d desc limit 1) s
+            from y_real group by watched_date order by mins desc, n desc, d desc limit 1) s
     ),
     'top_genres', (
       select coalesce(jsonb_agg(jsonb_build_object('id', g, 'count', cnt) order by cnt desc, g), '[]'::jsonb)
