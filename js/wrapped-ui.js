@@ -2,7 +2,7 @@
 // WRAPPED UI — carrousel plein écran des 6 cartes générées par Wrapped
 // (wrapped.js), avec navigation swipe, points de progression et actions
 // partager/télécharger. Ne contient aucune logique de calcul de stats
-// (Stats.computeForYear) ni de rendu canvas (Wrapped) : uniquement le DOM.
+// (Stats.fromWrappedRpc) ni de rendu canvas (Wrapped) : uniquement le DOM.
 // ============================================
 
 const WrappedUI = {
@@ -10,7 +10,7 @@ const WrappedUI = {
   async open(year) {
     const loading = this._showLoading();
     try {
-      const stats = Stats.computeForYear(App.diary, App.library, App.genreMaps, year);
+      const stats = Stats.fromWrappedRpc(await DB.getWrappedStats(year), App.genreMaps);
 
       // Avatar/pseudo réels de l'utilisateur connecté — même résolution
       // que myNoteCardHTML / openLifetimeCard dans app.js, pour être sûr

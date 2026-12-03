@@ -225,6 +225,42 @@ const topRated = library
     };
   },
 
+  // Adapte le JSON de la fonction SQL wrapped_stats (DB.getWrappedStats) à la
+  // forme attendue par Wrapped (identique à computeForYear) : les cartes
+  // n'ont donc pas à changer. Les genres arrivent en ids TMDB seuls, sans le
+  // type de média : on cherche l'id dans la table films puis séries (les ids
+  // communs portent le même nom des deux côtés).
+  fromWrappedRpc(d, genreMaps = { movie: {}, tv: {} }) {
+    const year = d.year;
+    const genreLabel = (id) =>
+      genreMaps.movie?.[id] || genreMaps.tv?.[id] || `Genre ${id}`;
+
+    const topGenres = (d.top_genres || []).map((g) => [genreLabel(g.id), g.count]);
+    const topGenre = topGenres.length ? { label: topGenres[0][0], count: topGenres[0][1] } : null;
+
+    const monthly = (d.monthly || []).map((value, m) => ({
+      key: `${year}-${String(m + 1).padStart(2, "0")}`,
+      label: new Date(year, m, 1).toLocaleDateString("fr-FR", { month: "long" }),
+      value,
+    }));
+    const peakMonth = d.peak_month ? monthly[d.peak_month - 1] : null;
+
+    return {
+      year,
+      totalEntries: d.total_entries,
+      moviesCount: d.movies_count,
+      episodesCount: d.episodes_count,
+      totalMinutes: d.total_minutes,
+      showsCompletedInYear: d.shows_completed,
+      topGenres,
+      topGenre,
+      monthly,
+      peakMonth,
+      topRated: d.top_rated || [],
+      posterPool: d.poster_pool || [],
+    };
+  },
+
   renderMonthlyChart(monthly) {
     const entries = Object.entries(monthly);
     const data = entries.map(([key, val]) => {

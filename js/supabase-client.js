@@ -284,6 +284,15 @@ async verifyOtp(email, code) {
     return rows.map((r) => ({ ...r, profile: byId[r.user_id] || null }));
   },
 
+  // Wrapped annuel : calculé côté base (fonction SQL wrapped_stats, voir
+  // schema.sql). Aucun user_id envoyé : la fonction lit l'identité dans le
+  // JWT (auth.uid()), donc on ne peut obtenir que son propre Wrapped.
+  async getWrappedStats(year) {
+    const { data, error } = await supabaseClient.rpc("wrapped_stats", { p_year: year });
+    if (error) throw error;
+    return data;
+  },
+
   // Même chose que getFriendsActivityForWork mais au niveau épisode
   // (les notes/commentaires d'épisode vivent dans diary_entries, pas library).
   async getFriendsActivityForEpisode(friendIds, tmdbId, season, episode) {
