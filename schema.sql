@@ -119,7 +119,7 @@ create table if not exists push_subscriptions (
 );
 
 -- Verrou anti-doublon pour les notifications de sortie (send-release-notifications,
--- 5 runs cron/jour) : une ligne insérée avec succès = notif à envoyer, un échec
+-- plusieurs runs cron/jour) : une ligne insérée avec succès = notif à envoyer, un échec
 -- (contrainte unique violée) = déjà envoyée aujourd'hui pour cet élément.
 create table if not exists sent_notifications (
   id uuid primary key default gen_random_uuid(),
@@ -164,7 +164,7 @@ create index if not exists idx_push_subscriptions_user on push_subscriptions(use
 -- Un film a toujours season/episode à NULL, et PostgreSQL ne considère jamais deux
 -- NULL comme égaux dans une contrainte unique classique — sans ce coalesce, le
 -- dédoublonnage ne bloquerait jamais les notifications de films (seulement les
--- épisodes de séries), permettant un envoi en double à chacun des 5 runs cron/jour.
+-- épisodes de séries), permettant un envoi en double à chacun des runs cron de la journée.
 create unique index if not exists idx_sent_notifications_dedup
   on sent_notifications (user_id, media_type, tmdb_id, coalesce(season, -1), coalesce(episode, -1), sent_date);
 
@@ -446,3 +446,60 @@ $$;
 
 revoke all on function wrapped_stats(int) from public, anon;
 grant execute on function wrapped_stats(int) to authenticated;
+
+-- ---------- CRON : send-release-notifications (état appliqué le 2026-12-05) ----------
+-- Contexte : un épisode qui sort le soir (ex. Loups-Garous S3E1, vendredi 21h
+-- Paris) n'était notifié que si un run tombait APRÈS son heure ; sinon la notif
+-- était perdue, car la fonction exige air_date = aujourd'hui (Paris).
+-- Deux jobs pg_cron appellent la fonction :
+--   - send-release-notifications-multipass : le job d'origine (planning inchangé)
+--   - release-notifications-evening        : copie de sa commande, '5 6-21 * * *'
+--     (UTC) = un passage à xx:05, de 7h05 à 22h05 Paris en hiver, de 8h05 à
+--     23h05 en été. Dernier passage toujours avant minuit à Paris (sinon notifs
+--     à 00h05 en été).
+-- Les passages multiples sont sans risque : sent_notifications (index unique
+-- ci-dessus) bloque tout doublon.
+-- Timeout : pg_net coupe par défaut l'attente à 5 s alors que la fonction met
+-- en moyenne ~2,4 s et jusqu'à ~15 s. Les deux commandes passent donc
+-- timeout_milliseconds := 30000.
+-- Les blocs ci-dessous sont volontairement commentés (à exécuter UNE FOIS dans
+-- le SQL Editor, pas avec le reste du schéma). Les commandes, secret compris,
+-- ne sont jamais écrites ici : elles sont modifiées ou recopiées depuis le job
+-- existant.
+--
+-- 1) Ajouter le timeout aux commandes (sans effet si déjà présent) :
+-- do $$
+-- declare
+--   r record;
+--   v_new text;
+-- begin
+--   for r in
+--     select jobid, jobname, command from cron.job
+--     where jobname in ('send-release-notifications-multipass', 'release-notifications-evening')
+--   loop
+--     if r.command ilike '%timeout_milliseconds%' then
+--       raise notice '% : déjà un timeout, ignoré', r.jobname;
+--       continue;
+--     end if;
+--     v_new := replace(r.command, 'body := ''{}''::jsonb', 'body := ''{}''::jsonb,
+--     timeout_milliseconds := 30000');
+--     if v_new = r.command then
+--       raise exception '% : motif body := ''{}''::jsonb introuvable, rien modifié', r.jobname;
+--     end if;
+--     perform cron.alter_job(r.jobid, command := v_new);
+--     raise notice '% : timeout ajouté', r.jobname;
+--   end loop;
+-- end $$;
+--
+-- 2) Créer / mettre à jour le job horaire (commande recopiée depuis l'original) :
+-- do $$
+-- declare
+--   v_command text;
+-- begin
+--   select command into strict v_command
+--   from cron.job where jobname = 'send-release-notifications-multipass';
+--   perform cron.schedule('release-notifications-evening', '5 6-21 * * *', v_command);
+-- end $$;
+--
+-- Vérifier :  select jobname, schedule, command ilike '%timeout_milliseconds := 30000%' as timeout_ok from cron.job;
+-- Annuler  :  select cron.unschedule('release-notifications-evening');

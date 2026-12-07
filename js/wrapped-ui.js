@@ -21,9 +21,11 @@ const WrappedUI = {
         avatarUrl: meta.avatar_url || (meta.avatar_path ? TMDB.posterUrl(meta.avatar_path, "w185") : null),
       };
 
-      const canvases = await Wrapped.generateCanvases(stats, profile);
+      // Données de rendu communes à l'écran (animé) et à l'export (canvas)
+      const vm = Wrapped.buildViewModel(stats, profile);
+      const canvases = await Wrapped.generateCanvases(stats, profile, vm);
       loading.remove();
-      this._renderOverlay(canvases, stats);
+      this._renderOverlay(canvases, stats, vm);
     } catch {
       loading.remove();
       toast("Impossible de générer ton Wrapped pour l'instant.", "error");
@@ -40,7 +42,7 @@ const WrappedUI = {
     return overlay;
   },
 
-  _renderOverlay(canvases, stats) {
+  _renderOverlay(canvases, stats, vm) {
     const overlay = document.createElement("div");
     overlay.className = "wrapped-overlay";
     overlay.innerHTML = `
@@ -78,6 +80,11 @@ const WrappedUI = {
     const dots = [...overlay.querySelectorAll("#wrapped-dots .d")];
     const frames = [...rail.children];
 
+    // Cartes animées posées par-dessus les images. L'export (Partager / Télécharger)
+    // continue d'utiliser les canvas : il est complet à tout moment, animation finie ou non.
+    const anim = typeof WrappedAnim !== "undefined" ? WrappedAnim.attach(frames, vm) : null;
+    anim?.activate(0);
+
     // Détermine la carte la plus proche du centre du rail — robuste face
     // aux largeurs responsives (min(86vw, 400px)), contrairement à un
     // calcul basé sur une largeur de carte fixe.
@@ -94,12 +101,16 @@ const WrappedUI = {
           closest = i;
         }
       });
+      if (closest !== currentIndex) anim?.activate(closest);
       currentIndex = closest;
       dots.forEach((d, i) => d.classList.toggle("active", i === closest));
     };
     rail.addEventListener("scroll", () => requestAnimationFrame(updateActive));
 
-    overlay.querySelector("#wrapped-close-btn").addEventListener("click", () => overlay.remove());
+    overlay.querySelector("#wrapped-close-btn").addEventListener("click", () => {
+      anim?.destroy();
+      overlay.remove();
+    });
     overlay.querySelector("#wrapped-share-btn").addEventListener("click", () => {
       Wrapped.shareCard(canvases[currentIndex], stats);
     });
