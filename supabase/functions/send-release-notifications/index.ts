@@ -132,11 +132,13 @@ serve(async (req) => {
   const userIds = [...new Set((subs || []).map((s) => s.user_id))];
   if (!userIds.length) return new Response("Aucun abonné", { status: 200 });
 
-  // ---- Wrapped annuel : notification unique le 20 décembre ----
-  // Ce cron tourne 5x/jour ; wrapped_notifications_sent (clé primaire
-  // user_id+year) garantit qu'un seul envoi passe, même si ce bloc
+  // ---- Wrapped annuel : notification unique le 20 décembre, dès 9h (Paris) ----
+  // Le Wrapped s'ouvre à 9h00 dans l'app (activeWrappedYear, js/app.js) : le
+  // passage du cron de 9h05 envoie la notification. Si ce passage échoue, les
+  // suivants (10h05, 11h05…) rattrapent. wrapped_notifications_sent (clé
+  // primaire user_id+year) garantit qu'un seul envoi passe, même si ce bloc
   // s'exécute plusieurs fois le 20 décembre.
-  if (today.endsWith("-12-20")) {
+  if (today.endsWith("-12-20") && nowHour >= 9) {
     const wrappedYear = Number(today.slice(0, 4));
     for (const userId of userIds) {
       const { error } = await supabase

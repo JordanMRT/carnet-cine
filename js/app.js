@@ -467,17 +467,26 @@ function displayName() {
   return username || App.session?.user?.email?.split("@")[0] || "Toi";
 }
 
-// Fenêtre de visibilité du Wrapped : du 20 décembre (jour de sortie, voir
-// send-release-notifications) au 20 janvier suivant inclus, ~1 mois comme
-// convenu. Retourne l'année à afficher, ou null si on est hors fenêtre
-// (le bouton doit alors être masqué).
+// Fenêtre de visibilité du Wrapped : du 20 décembre à 9h00 (heure de Paris,
+// alignée sur la notification envoyée par send-release-notifications au
+// passage du cron de 9h05) au 20 janvier suivant inclus. Retourne l'année à
+// afficher, ou null si on est hors fenêtre (le bouton doit alors être masqué).
+// On lit l'heure de Paris, pas celle de l'appareil, pour que tout le monde
+// bascule au même moment.
 function activeWrappedYear() {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = now.getMonth();
-  const d = now.getDate();
-  if (m === 11 && d >= 20) return y;
-  if (m === 0 && d <= 20) return y - 1;
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("fr-FR", {
+      timeZone: "Europe/Paris",
+      year: "numeric", month: "numeric", day: "numeric",
+      hour: "numeric", hourCycle: "h23",
+    }).formatToParts(new Date()).map((x) => [x.type, x.value])
+  );
+  const y = Number(p.year);
+  const m = Number(p.month); // 1-12
+  const d = Number(p.day);
+  const h = Number(p.hour);
+  if (m === 12 && (d > 20 || (d === 20 && h >= 9))) return y;
+  if (m === 1 && d <= 20) return y - 1;
   return null;
 }
 
