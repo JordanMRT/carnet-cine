@@ -137,6 +137,7 @@ maybeShowInstallPrompt();
       if (typeof lucide !== "undefined") lucide.createIcons();
       bindShellEvents();
       maybeShowNotificationPrompt();
+      syncPushSubscription();
     } finally {
       this._rendering = false;
       hideSplash();
@@ -662,6 +663,7 @@ async function renderNotificationsSection() {
           await DB.deletePushSubscription(subscription.endpoint);
           await subscription.unsubscribe();
         }
+        localStorage.setItem(NOTIF_ENABLED_KEY, "0");
         toast("Notifications désactivées.", "success");
       } catch {
         toast("Impossible de désactiver les notifications pour l'instant.", "error");

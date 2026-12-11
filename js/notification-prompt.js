@@ -65,6 +65,17 @@ function urlBase64ToUint8Array(base64String) {
   return Uint8Array.from([...rawData].map((c) => c.charCodeAt(0)));
 }
 
+// "1" = activé sur cet appareil, "0" = désactivé volontairement (réglage).
+// Absent = abonné avant l'existence de ce drapeau : on se fie alors à la base.
+const NOTIF_ENABLED_KEY = "carnetcine_push_enabled";
+
+function createPushSubscription(registration) {
+  return registration.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: urlBase64ToUint8Array(CONFIG.VAPID_PUBLIC_KEY),
+  });
+}
+
 async function subscribeToPushNotifications() {
   try {
     const permission = await Notification.requestPermission();
@@ -73,15 +84,54 @@ async function subscribeToPushNotifications() {
     const registration = await navigator.serviceWorker.ready;
     const subscription =
       (await registration.pushManager.getSubscription()) ||
-      (await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(CONFIG.VAPID_PUBLIC_KEY),
-      }));
+      (await createPushSubscription(registration));
 
     await DB.savePushSubscription(App.session.user.id, subscription);
+    localStorage.setItem(NOTIF_ENABLED_KEY, "1");
     toast("Notifications activées 🔔", "success");
   } catch (err) {
     console.error("Abonnement push impossible :", err);
     toast("Impossible d'activer les notifications pour l'instant.", "error");
+  }
+}
+
+// Resynchronise l'abonnement push à l'ouverture de l'app, une fois par
+// chargement : la permission est déjà accordée, donc aucune demande à l'écran.
+//  - abonnement présent sur l'appareil : on le réenregistre en base (upsert,
+//    sans effet s'il y est déjà) — répare un endpoint renouvelé par iOS ;
+//  - abonnement disparu ou expiré : on se réabonne en silence, sauf si
+//    l'utilisateur l'avait désactivé lui-même.
+let pushSyncDone = false;
+async function syncPushSubscription() {
+  if (pushSyncDone) return;
+  if (!isStandalone()) return;
+  if (!("Notification" in window) || !("PushManager" in window)) return;
+  if (Notification.permission !== "granted") return;
+  pushSyncDone = true;
+
+  try {
+    const flag = localStorage.getItem(NOTIF_ENABLED_KEY);
+    if (flag === "0") return; // désactivé volontairement
+
+    const userId = App.session.user.id;
+    const registration = await navigator.serviceWorker.ready;
+    let subscription = await registration.pushManager.getSubscription();
+
+    if (subscription?.expirationTime && subscription.expirationTime < Date.now()) {
+      await subscription.unsubscribe();
+      subscription = null;
+    }
+
+    if (!subscription) {
+      // Drapeau absent (abonné avant ce patch) : la base dit s'il l'était.
+      const wasEnabled = flag === "1" || (await DB.hasPushSubscription(userId));
+      if (!wasEnabled) return;
+      subscription = await createPushSubscription(registration);
+    }
+
+    await DB.savePushSubscription(userId, subscription);
+    localStorage.setItem(NOTIF_ENABLED_KEY, "1");
+  } catch (err) {
+    console.error("Resynchronisation push impossible :", err);
   }
 }

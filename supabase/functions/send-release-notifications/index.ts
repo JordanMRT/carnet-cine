@@ -152,19 +152,34 @@ serve(async (req) => {
         url: `#/wrapped/${wrappedYear}`,
       };
       const userSubs = (subs || []).filter((s) => s.user_id === userId);
+      let delivered = 0;
+      let transientFailures = 0;
       for (const sub of userSubs) {
         try {
           await webpush.sendNotification(
             { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
             JSON.stringify(payload)
           );
+          delivered++;
         } catch (err: any) {
           if (err.statusCode === 404 || err.statusCode === 410) {
             await supabase.from("push_subscriptions").delete().eq("endpoint", sub.endpoint);
           } else {
-            console.error("Envoi push Wrapped échoué", err);
+            transientFailures++;
+            console.error("Envoi push Wrapped échoué", err.statusCode, err.body ?? err);
           }
         }
+      }
+
+      // Même règle que pour les sorties : aucun envoi abouti et un échec
+      // temporaire (ni 404 ni 410) → on libère le verrou, le passage suivant
+      // du cron (10h05, 11h05…) réessaiera.
+      if (!delivered && transientFailures) {
+        const { error: unlockError } = await supabase
+          .from("wrapped_notifications_sent")
+          .delete()
+          .eq("user_id", userId).eq("year", wrappedYear);
+        if (unlockError) console.error("Libération du verrou Wrapped impossible", unlockError);
       }
     }
   }
@@ -289,18 +304,39 @@ serve(async (req) => {
           };
 
     const userSubs = (subs || []).filter((s) => s.user_id === userId);
+    let delivered = 0;
+    let transientFailures = 0;
     for (const sub of userSubs) {
       try {
         await webpush.sendNotification(
           { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
           JSON.stringify(payload)
         );
+        delivered++;
       } catch (err: any) {
         if (err.statusCode === 404 || err.statusCode === 410) {
           await supabase.from("push_subscriptions").delete().eq("endpoint", sub.endpoint);
         } else {
-          console.error("Envoi push échoué", err);
+          transientFailures++;
+          console.error("Envoi push échoué", err.statusCode, err.body ?? err);
         }
+      }
+    }
+
+    // Aucun envoi n'a abouti et au moins un a échoué pour une raison
+    // temporaire (ni 404 ni 410) : on libère le verrou pour que le passage
+    // suivant du cron réessaie, au lieu de perdre la notification du jour.
+    // ponytail: pas de suppression d'abonnement sur 400/401/403 — une erreur
+    // de clés VAPID viderait tous les abonnements d'un coup.
+    if (!delivered && transientFailures) {
+      for (const c of toSend) {
+        let q = supabase.from("sent_notifications").delete()
+          .eq("user_id", userId).eq("media_type", c.mediaType)
+          .eq("tmdb_id", c.tmdbId).eq("sent_date", today);
+        q = c.season === null ? q.is("season", null) : q.eq("season", c.season);
+        q = c.episode === null ? q.is("episode", null) : q.eq("episode", c.episode);
+        const { error } = await q;
+        if (error) console.error("Libération du verrou impossible", error);
       }
     }
   }
