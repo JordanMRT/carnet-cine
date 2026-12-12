@@ -3612,10 +3612,12 @@ async function undoLastEpisodeWatch(ctx, onDone) {
 async function addEpisodeRewatch(ctx, onDone) {
   try {
     const entry = buildEpisodeEntry(ctx, todayLocal(), { rewatch: true });
-    await DB.addDiaryEntry(entry);
-    App.diary.push(entry);
+    // La ligne renvoyée porte id et created_at : sans eux, "annuler le dernier
+    // visionnage" supprimait l'original à la place du revisionnage.
+    App.diary.push(await DB.addDiaryEntry(entry));
     toast("Revisionnage ajouté 🎟️", "ticket");
-    onDone ? onDone() : App.refreshSilently();
+    await App.refreshSilently();
+    if (onDone) onDone();
   } catch (err) {
     toast(err.message, "error");
   }
