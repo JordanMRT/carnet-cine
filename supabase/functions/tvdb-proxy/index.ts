@@ -3,6 +3,10 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 const TVDB_API_KEY = Deno.env.get("TVDB_API_KEY");
 const TVDB_PIN = Deno.env.get("TVDB_PIN"); // optionnel, laisse vide si pas d'abonné
 
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL");
+const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY");
+const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -35,13 +39,39 @@ async function getToken(): Promise<string> {
   return cachedToken;
 }
 
+// verify_jwt laisserait passer la clé anon, qui est publique : on exige un
+// compte connecté, ou la clé service role (send-release-notifications).
+async function isAllowed(req: Request): Promise<boolean> {
+  const authorization = req.headers.get("Authorization");
+  if (!authorization) return false;
+  if (SERVICE_ROLE_KEY && authorization === `Bearer ${SERVICE_ROLE_KEY}`) return true;
+  const res = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+    headers: { Authorization: authorization, apikey: ANON_KEY! },
+  });
+  return res.ok;
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
 
   try {
+    if (!(await isAllowed(req))) {
+      return new Response(JSON.stringify({ error: "Non autorisé" }), {
+        status: 401,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     const payload = await req.json();
+    // tvdbId part dans l'URL appelée : uniquement un entier positif.
+    if (payload.tvdbId != null && !/^[1-9]\d*$/.test(String(payload.tvdbId))) {
+      return new Response(JSON.stringify({ error: "tvdbId invalide" }), {
+        status: 400,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
     const token = await getToken();
 
     // ---- Recherche par titre (repli pour les films, sans tvdb_id via TMDB) ----
