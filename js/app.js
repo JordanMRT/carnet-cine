@@ -1210,7 +1210,7 @@ function socialTemplate() {
 function followerCard(f) {
   const p = f.profile;
   const username = p?.username || "Utilisateur inconnu";
-  const avatarUrl = p?.avatar_url || (p?.avatar_path ? TMDB.posterUrl(p.avatar_path, "w185") : null);
+  const avatarUrl = safeImageUrl(p?.avatar_url || (p?.avatar_path ? TMDB.posterUrl(p.avatar_path, "w185") : null));
   return `
     <div class="user-result-card" data-user-id="${f.follower_id}">
       <div class="user-result-avatar" style="${avatarUrl ? `background-image:url('${avatarUrl}')` : ""}">
@@ -1345,7 +1345,7 @@ function friendsActivityHTML(activity) {
           .map((a) => {
             const p = a.profile;
             const username = p?.username || "Utilisateur";
-            const avatarUrl = p?.avatar_url || (p?.avatar_path ? TMDB.posterUrl(p.avatar_path, "w185") : null);
+            const avatarUrl = safeImageUrl(p?.avatar_url || (p?.avatar_path ? TMDB.posterUrl(p.avatar_path, "w185") : null));
             const friendRatingRaw = a.series_rating ?? a.avg_rating;
             const starsLabel = friendRatingRaw != null ? "★".repeat(Math.round(friendRatingRaw / 2)) : "";
             return `
@@ -1368,7 +1368,7 @@ function friendsActivityHTML(activity) {
 function myNoteCardHTML(text) {
   const meta = App.session.user.user_metadata || {};
   const username = meta.username || App.session.user.email?.split("@")[0] || "Toi";
-  const avatarUrl = meta.avatar_url || (meta.avatar_path ? TMDB.posterUrl(meta.avatar_path, "w185") : null);
+  const avatarUrl = safeImageUrl(meta.avatar_url || (meta.avatar_path ? TMDB.posterUrl(meta.avatar_path, "w185") : null));
   return `
     <div class="note-posted" id="note-posted-view">
       <div class="note-posted-avatar" style="${avatarUrl ? `background-image:url('${avatarUrl}')` : ""}">
@@ -1408,7 +1408,7 @@ function seriesNotesHTML(tvId) {
 }
 
 function userResultCard(profile, status) {
-  const avatarUrl = profile.avatar_url || (profile.avatar_path ? TMDB.posterUrl(profile.avatar_path, "w185") : null);
+  const avatarUrl = safeImageUrl(profile.avatar_url || (profile.avatar_path ? TMDB.posterUrl(profile.avatar_path, "w185") : null));
   const label = status === "accepted" ? "Abonné" : status === "pending" ? "Demande envoyée" : "Suivre";
   return `
     <div class="user-result-card" data-user-id="${profile.id}">
@@ -1424,7 +1424,7 @@ function userResultCard(profile, status) {
 function requestCard(req) {
   const p = req.profile;
   const username = p?.username || "Utilisateur inconnu";
-  const avatarUrl = p?.avatar_url || (p?.avatar_path ? TMDB.posterUrl(p.avatar_path, "w185") : null);
+  const avatarUrl = safeImageUrl(p?.avatar_url || (p?.avatar_path ? TMDB.posterUrl(p.avatar_path, "w185") : null));
   return `
     <div class="user-result-card" data-user-id="${req.follower_id}">
       <div class="user-result-avatar" style="${avatarUrl ? `background-image:url('${avatarUrl}')` : ""}">
@@ -1442,7 +1442,7 @@ function requestCard(req) {
 function followingCard(f) {
   const p = f.profile;
   const username = p?.username || "Utilisateur inconnu";
-  const avatarUrl = p?.avatar_url || (p?.avatar_path ? TMDB.posterUrl(p.avatar_path, "w185") : null);
+  const avatarUrl = safeImageUrl(p?.avatar_url || (p?.avatar_path ? TMDB.posterUrl(p.avatar_path, "w185") : null));
   const statusLabel = f.status === "pending" ? " · en attente" : "";
   return `
     <div class="user-result-card" data-user-id="${f.followed_id}">
@@ -2171,8 +2171,8 @@ async function renderUserProfile(userId, gen) {
 
 function otherProfileHeaderHTML(profile, followStatus) {
   const username = profile.username || "Utilisateur";
-  const bannerUrl = profile.banner_path ? TMDB.backdropUrl(profile.banner_path, "w1280") : null;
-  const avatarUrl = profile.avatar_url || (profile.avatar_path ? TMDB.posterUrl(profile.avatar_path, "w185") : null);
+  const bannerUrl = safeImageUrl(profile.banner_path ? TMDB.backdropUrl(profile.banner_path, "w1280") : null);
+  const avatarUrl = safeImageUrl(profile.avatar_url || (profile.avatar_path ? TMDB.posterUrl(profile.avatar_path, "w185") : null));
   const bannerStyle = bannerUrl ? `background-image: url('${bannerUrl}');` : "";
 
   const followActionHTML =
@@ -4716,8 +4716,8 @@ function bindDiaryEvents() {
 function profileHeaderHTML() {
   const meta = App.session.user.user_metadata || {};
   const username = meta.username || App.session.user.email?.split("@")[0] || "Toi";
-  const bannerUrl = meta.banner_path ? TMDB.backdropUrl(meta.banner_path, "w1280") : null;
-  const avatarUrl = meta.avatar_url || (meta.avatar_path ? TMDB.posterUrl(meta.avatar_path, "w185") : null);
+  const bannerUrl = safeImageUrl(meta.banner_path ? TMDB.backdropUrl(meta.banner_path, "w1280") : null);
+  const avatarUrl = safeImageUrl(meta.avatar_url || (meta.avatar_path ? TMDB.posterUrl(meta.avatar_path, "w185") : null));
   const bannerStyle = bannerUrl ? `background-image: url('${bannerUrl}');` : "";
   const hasLifetimeCard = isLifetimeCardUnlocked(App.session.user.created_at);
 
@@ -4747,7 +4747,7 @@ function profileHeaderHTML() {
 function openLifetimeCard() {
   const meta = App.session.user.user_metadata || {};
   const username = meta.username || App.session.user.email?.split("@")[0] || "Toi";
-  const avatarUrl = meta.avatar_url || (meta.avatar_path ? TMDB.posterUrl(meta.avatar_path, "w185") : null);
+  const avatarUrl = safeImageUrl(meta.avatar_url || (meta.avatar_path ? TMDB.posterUrl(meta.avatar_path, "w185") : null));
   const createdAt = new Date(App.session.user.created_at);
   const memberSince = createdAt.toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" });
   const barcodeSeed = App.session.user.id + App.session.user.created_at;

@@ -5,7 +5,21 @@
 function escapeHtml(str) {
   const div = document.createElement("div");
   div.textContent = str ?? "";
-  return div.innerHTML;
+  // Les guillemets aussi : le résultat sert également dans des attributs (data-*, alt…)
+  return div.innerHTML.replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+// avatar_url et banner_path viennent de profils que chacun peut écrire librement :
+// seules les images https de nos deux sources finissent dans le HTML.
+const IMAGE_HOSTS = ["image.tmdb.org", "artworks.thetvdb.com"];
+function safeImageUrl(url) {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "https:" || !IMAGE_HOSTS.includes(u.hostname)) return null;
+    return u.href.replace(/'/g, "%27").replace(/&/g, "%26");
+  } catch {
+    return null;
+  }
 }
 
 // Choisit le titre à afficher/stocker : l'original s'il est en anglais
