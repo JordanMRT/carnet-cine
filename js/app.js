@@ -51,6 +51,8 @@ _lastRoutedHash: null,
       await this.renderShell();
     }
     window.addEventListener("hashchange", () => this.route());
+    // Une PWA iOS reprend souvent sans se recharger : on resynchronise aussi au retour.
+    document.addEventListener("visibilitychange", () => this.syncMyProfile());
 
     // Un seul listener délégué pour tous les cast-cards de l'appli (fiche
     // film, fiche série, fiche épisode...) : ouvre la page du comédien.
@@ -138,10 +140,30 @@ maybeShowInstallPrompt();
       bindShellEvents();
       maybeShowNotificationPrompt();
       syncPushSubscription();
+      this.syncMyProfile();
     } finally {
       this._rendering = false;
       hideSplash();
     }
+  },
+
+  // La copie locale de la session n'est renouvelée qu'à son expiration (~1 h) :
+  // on force la mise à jour pour voir les changements faits sur un autre appareil.
+  async syncMyProfile() {
+    if (!this.session || Onboarding.active || document.visibilityState !== "visible") return;
+    const snapshot = () => {
+      const m = this.session?.user.user_metadata || {};
+      return JSON.stringify([m.username, m.avatar_url, m.avatar_path, m.banner_path]);
+    };
+    const before = snapshot();
+    const session = await DB.refreshSession();
+    if (!session) return;
+    this.session = session;
+    const nameLink = qs('a[href="#/stats"].btn--ghost'); // pseudo de l'en-tête, hors de la vue
+    if (nameLink) nameLink.textContent = displayName();
+    // Seule la page profil affiche ces éléments en permanence ; les autres
+    // les reprendront à la prochaine navigation.
+    if (snapshot() !== before && location.hash.startsWith("#/stats")) this.route();
   },
 
   async loadGenreMaps() {

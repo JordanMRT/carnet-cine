@@ -135,6 +135,13 @@ async verifyOtp(email, code) {
     }
   },
 
+  // Renouvelle la session pour récupérer un user_metadata à jour (avatar,
+  // bannière, pseudo changés sur un autre appareil). null en cas d'échec.
+  async refreshSession() {
+    const { data, error } = await supabaseClient.auth.refreshSession();
+    return error ? null : data.session;
+  },
+
   onAuthChange(callback) {
     supabaseClient.auth.onAuthStateChange((_event, session) => callback(session));
   },
