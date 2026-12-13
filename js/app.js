@@ -2518,6 +2518,12 @@ async function toggleWorkWatched({ tmdbId, type, title, posterPath, genreIds, ai
         (e) => String(e.tmdb_id) === String(tmdbId) && e.media_type === "movie"
       );
       if (alreadySeen) {
+        // Efface aussi notes et commentaires : jamais sur un simple appui.
+        const confirmUndo = await showConfirm("Retirer tous les visionnages de ce film ?", {
+          confirmLabel: "Oui, tout retirer",
+          cancelLabel: "Annuler",
+        });
+        if (!confirmUndo) return;
         await DB.deleteAllEntriesForWork(App.session.user.id, Number(tmdbId), "movie");
         toast("Marqué comme non vu.", "success");
       } else {
