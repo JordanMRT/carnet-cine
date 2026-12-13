@@ -111,6 +111,10 @@ const LibraryBuilder = {
   },
 
   async rebuild(userId, diaryOverride, existingLibrary = []) {
+    const keyOf = (l) => `${l.media_type}_${l.tmdb_id}`;
+    // Copie de la bibliothèque telle qu'elle était au départ : sert de repère
+    // pour détecter ce qui change en base pendant le calcul.
+    const snapshot = new Map(existingLibrary.map((l) => [keyOf(l), { ...l }]));
     const diary = diaryOverride || (await DB.getDiary(userId));
     const existingStatus = new Map(
       existingLibrary.map((l) => [`${l.media_type}_${l.tmdb_id}`, l.status])
@@ -272,7 +276,14 @@ const LibraryBuilder = {
   work.poster_path = meta.poster_path;
 }
         } catch {
-          // TMDB indisponible pour ce show : on garde les valeurs par défaut
+          // TMDB indisponible pour ce show : on garde les valeurs déjà
+          // enregistrées, sinon les totaux seraient réécrits à 0.
+          const known = snapshot.get(keyOf(work));
+          if (known) {
+            work.total_episodes = known.total_episodes || 0;
+            work.total_seasons = known.total_seasons || 0;
+            if (known.poster_path) work.poster_path = known.poster_path;
+          }
         }
       })
     );
@@ -369,11 +380,29 @@ const LibraryBuilder = {
     // `this.library = [...rebuilt, ...untouched]`, tout ce qui cible une
     // ligne par son id (✕ des cartes, ✕ des tickets du journal) part avec
     // data-lib-id="undefined" et casse côté Postgres.
-    const persisted = await DB.upsertLibraryItems(library);
+    // Le calcul peut durer (appels TMDB) : on relit la base juste avant
+    // d'écrire pour ne pas annuler un choix fait entre-temps.
+    const current = new Map((await DB.getLibrary(userId)).map((l) => [keyOf(l), l]));
+    const toWrite = [];
+    for (const item of library) {
+      const before = snapshot.get(keyOf(item));
+      const now = current.get(keyOf(item));
+      if (before?.id && !now) continue; // retiré pendant le calcul
+      if (now) {
+        item.series_rating = now.series_rating ?? null; // jamais calculée ici
+        if (now.status !== before?.status) item.status = now.status;
+        if (now.rewatch_started_at !== before?.rewatch_started_at) {
+          item.rewatch_started_at = now.rewatch_started_at;
+        }
+      }
+      toWrite.push(item);
+    }
+
+    const persisted = await DB.upsertLibraryItems(toWrite);
     const idByKey = new Map(
       persisted.map((row) => [`${row.media_type}_${row.tmdb_id}`, row.id])
     );
-    for (const item of library) {
+    for (const item of toWrite) {
       const id = idByKey.get(`${item.media_type}_${item.tmdb_id}`);
       if (id) item.id = id;
     }
@@ -382,7 +411,7 @@ const LibraryBuilder = {
     // déjà "completed" avant) : c'est à l'appelant de décider s'il s'agit
     // d'une vraie action en direct de l'utilisateur (→ célébration) ou d'un
     // simple rechargement/import en masse (→ rien).
-    this.lastCompletedTransitions = library.filter((item) => {
+    this.lastCompletedTransitions = toWrite.filter((item) => {
       const key = `${item.media_type}_${item.tmdb_id}`;
       return (
         item.media_type === "tv" &&
@@ -391,6 +420,6 @@ const LibraryBuilder = {
       );
     });
 
-    return library;
+    return toWrite;
   },
 };

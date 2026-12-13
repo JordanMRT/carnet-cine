@@ -225,22 +225,27 @@ maybeShowInstallPrompt();
     this.route();
     hideSplash();
 
-    try {
-      // rebuild() ne reconstruit que ce qui provient du JOURNAL : un film
-      // ajouté à la watchlist mais jamais visionné n'a aucune ligne de
-      // journal, donc rebuild() ne le renvoie pas. On fusionne son résultat
-      // avec les entrées de bibliothèque qu'il n'a pas touchées (watchlist
-      // pure, statut "dropped" mis à la main, etc.) au lieu de les perdre —
-      // tout en évitant un second aller-retour complet vers Supabase.
-      const rebuilt = await LibraryBuilder.rebuild(this.session.user.id, this.diary, this.library);
-      const rebuiltKeys = new Set(rebuilt.map((w) => `${w.media_type}_${w.tmdb_id}`));
-      const untouched = this.library.filter((l) => !rebuiltKeys.has(`${l.media_type}_${l.tmdb_id}`));
-      this.library = [...rebuilt, ...untouched];
-      this.earnedBadges = await evaluateBadges(this.diary, this.library, this.session.user.id);
-      this.route();
-    } catch (err) {
-      console.warn("Reconstruction de la bibliothèque impossible :", err);
-    }
+    // Dans la même file que refreshSilently() : une coche faite pendant ce
+    // premier calcul attend son tour au lieu de lancer un second en parallèle.
+    this._refreshChain = (this._refreshChain || Promise.resolve()).then(async () => {
+      try {
+        // rebuild() ne reconstruit que ce qui provient du JOURNAL : un film
+        // ajouté à la watchlist mais jamais visionné n'a aucune ligne de
+        // journal, donc rebuild() ne le renvoie pas. On fusionne son résultat
+        // avec les entrées de bibliothèque qu'il n'a pas touchées (watchlist
+        // pure, statut "dropped" mis à la main, etc.) au lieu de les perdre —
+        // tout en évitant un second aller-retour complet vers Supabase.
+        const rebuilt = await LibraryBuilder.rebuild(this.session.user.id, this.diary, this.library);
+        const rebuiltKeys = new Set(rebuilt.map((w) => `${w.media_type}_${w.tmdb_id}`));
+        const untouched = this.library.filter((l) => !rebuiltKeys.has(`${l.media_type}_${l.tmdb_id}`));
+        this.library = [...rebuilt, ...untouched];
+        this.earnedBadges = await evaluateBadges(this.diary, this.library, this.session.user.id);
+        this.route();
+      } catch (err) {
+        console.warn("Reconstruction de la bibliothèque impossible :", err);
+      }
+    });
+    await this._refreshChain;
 
     RuntimeEnrichment.run(this.diary)
       .then((count) => {
