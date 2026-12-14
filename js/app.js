@@ -518,15 +518,17 @@ function activeWrappedYear() {
   return null;
 }
 
+async function logout() {
+  try {
+    await releasePushSubscription(); // tant que la session permet encore d'écrire
+    await DB.signOut();
+  } catch (err) {
+    toast(err.message, "error");
+  }
+}
+
 function bindShellEvents() {
-  qs("#logout-btn").addEventListener("click", async () => {
-    try {
-      await releasePushSubscription(); // tant que la session permet encore d'écrire
-      await DB.signOut();
-    } catch (err) {
-      toast(err.message, "error");
-    }
-  });
+  qs("#logout-btn").addEventListener("click", logout);
 
   qs("#import-shows-input").addEventListener("change", (e) => runImport(e, "shows"));
   qs("#import-movies-input").addEventListener("change", (e) => runImport(e, "movies"));
@@ -756,6 +758,15 @@ function bindSettingsEvents() {
       e.target.value = previous;
       toast(err.message, "error");
     }
+  });
+
+  // Sur mobile, la topbar (et son bouton Déconnexion) est masquée.
+  qs("#logout-profile-btn")?.addEventListener("click", async () => {
+    const confirmed = await showConfirm(
+      "Te déconnecter ? Il te faudra un nouveau code par e-mail pour revenir.",
+      { confirmLabel: "Oui, me déconnecter", cancelLabel: "Annuler" }
+    );
+    if (confirmed) await logout();
   });
 
   qs("#delete-account-btn")?.addEventListener("click", async () => {
@@ -5300,6 +5311,11 @@ function settingsTemplate() {
           <br><em>(Réimportable directement via les boutons "Importer mes séries"/"Importer mes films" ci-dessus.<br>Note : les notes attribuées ne sont pas conservées, les revisionnages oui.)</em>
         </p>
         <button id="export-data-btn" class="btn btn--ghost">Exporter mes données</button>
+      </section>
+
+      <section class="stats-section-logout">
+       <h2>Déconnexion</h2>
+        <button id="logout-profile-btn" class="btn btn--ghost">Se déconnecter</button>
       </section>
 
       <section class="stats-section-danger">

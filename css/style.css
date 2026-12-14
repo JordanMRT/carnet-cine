@@ -1686,6 +1686,8 @@ a.filter-btn { text-decoration: none; display: inline-flex; align-items: center;
 .import-actions { display: flex; gap: 0.8rem; flex-wrap: wrap; }
 .stats-section-genres { margin-bottom: 2.4rem; }
 .stats-section-danger, .stats-section-import, .stats-section-ratings, .stats-section-following, .stats-section-themes, .stats-section-notifications, .stats-section-export { margin-bottom: 2.4rem; }
+/* Mobile seulement : le desktop a déjà Déconnexion dans la topbar. */
+.stats-section-logout { display: none; border-top: 1px dashed var(--muted); padding-top: 1.4rem; margin-bottom: 2.4rem; }
 .stats-section-danger {border-top: 1px dashed var(--coral); padding-top: 1.4rem;}
 .stats-section-button { display: flex; gap: 1rem;}
 /*.cha rt--monthly{
@@ -2383,6 +2385,10 @@ code {
   .nav,
   .topbar-actions{
     display:none;
+  }
+
+  .stats-section-logout{
+    display:block;
   }
 
   main#view{
