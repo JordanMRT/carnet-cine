@@ -91,7 +91,12 @@ async function getAirsTime(showTmdbId: string | number) {
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${SERVICE_ROLE_KEY}` },
       body: JSON.stringify({ action: "seriesInfo", tvdbId: externalIds.tvdb_id }),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      // Sans créneau, l'épisode du jour part sans attendre sa diffusion :
+      // à rendre visible dans les logs (401 = clé refusée par le proxy).
+      console.error(`tvdb-proxy a répondu ${res.status} (série ${showTmdbId})`);
+      return null;
+    }
     const json = await res.json();
     return parseAirsTime(json.airsTime);
   } catch {
@@ -127,9 +132,29 @@ serve(async (req) => {
     return new Response("Test envoyé", { status: 200 });
   }
 
-  const { dateStr: today, hour: nowHour, minute: nowMinute } = nowInParis();
+  // Mode essai : la vraie détection sur UN compte, sans rien écrire en base.
+  // { essai: true, userId, date?: "AAAA-MM-JJ", envoyer?: true }
+  // Une copie déployée sous un nom en "essai" ne sait faire que ça.
+  const essai = Boolean(body.essai);
+  if (!essai && new URL(req.url).pathname.includes("essai")) {
+    return new Response("Cette copie n'accepte que le mode essai", { status: 400 });
+  }
+  if (essai && !body.userId) return new Response("userId manquant", { status: 400 });
+
+  const paris = nowInParis();
+  const simulatedDate = essai && body.date ? String(body.date) : null;
+  if (simulatedDate && !/^\d{4}-\d{2}-\d{2}$/.test(simulatedDate)) {
+    return new Response("date attendue au format AAAA-MM-JJ", { status: 400 });
+  }
+  const today = simulatedDate ?? paris.dateStr;
+  // Date simulée : la journée est considérée comme terminée.
+  const nowHour = simulatedDate ? 23 : paris.hour;
+  const nowMinute = simulatedDate ? 59 : paris.minute;
+  // La veille sert à rattraper les épisodes diffusés après le dernier passage.
+  const yesterday = new Date(Date.parse(`${today}T12:00:00Z`) - 86400000).toISOString().slice(0, 10);
+
   const { data: subs } = await supabase.from("push_subscriptions").select("*");
-  const userIds = [...new Set((subs || []).map((s) => s.user_id))];
+  const userIds = essai ? [String(body.userId)] : [...new Set((subs || []).map((s) => s.user_id))];
   if (!userIds.length) return new Response("Aucun abonné", { status: 200 });
 
   // ---- Wrapped annuel : notification unique le 20 décembre, dès 9h (Paris) ----
@@ -138,7 +163,7 @@ serve(async (req) => {
   // suivants (10h05, 11h05…) rattrapent. wrapped_notifications_sent (clé
   // primaire user_id+year) garantit qu'un seul envoi passe, même si ce bloc
   // s'exécute plusieurs fois le 20 décembre.
-  if (today.endsWith("-12-20") && nowHour >= 9) {
+  if (!essai && today.endsWith("-12-20") && nowHour >= 9) {
     const wrappedYear = Number(today.slice(0, 4));
     for (const userId of userIds) {
       const { error } = await supabase
@@ -226,11 +251,11 @@ serve(async (req) => {
       .from("library").select("tmdb_id, title, status")
       .eq("user_id", userId).eq("media_type", "tv").in("status", ["watching", "completed"]);
 
-    const checkShow = async (show: any): Promise<(typeof candidates)[number] | null> => {
+    const checkShow = async (show: any): Promise<typeof candidates> => {
       try {
         const showData = await tmdb(`/tv/${show.tmdb_id}`);
         // Série "Terminé" ET vraiment finie côté TMDB : rien à surveiller.
-        if (show.status === "completed" && ["Ended", "Canceled"].includes(showData.status)) return null;
+        if (show.status === "completed" && ["Ended", "Canceled"].includes(showData.status)) return [];
 
         const { data: entries } = await supabase
           .from("diary_entries").select("season, episode")
@@ -240,35 +265,38 @@ serve(async (req) => {
 
         const lastSeasonToCheck = Math.min(startSeason + 1, showData.number_of_seasons || startSeason);
 
-        let nextEp: any = null;
-        let nextEpSeason = startSeason;
+        let todayEp: any = null;
+        let yesterdayEp: any = null;
         for (let s = startSeason; s <= lastSeasonToCheck; s++) {
           // Même règle que resolveDisplayTitle() côté client : original anglais → noms d'épisodes en anglais
           const season = await tmdb(`/tv/${show.tmdb_id}/season/${s}`, showData.original_language === "en" ? "en-US" : "fr-FR");
-          const found = (season.episodes || []).find(
-            (ep: any) => !watchedKeys.has(`${s}x${ep.episode_number}`) && ep.air_date === today
-          );
-          if (found) { nextEp = found; nextEpSeason = s; break; }
-        }
-        if (!nextEp) return null;
-
-        // Créneau connu : on attend qu'il soit passé. Créneau inconnu :
-        // on garde l'ancien comportement (dès que la date correspond).
-        const airsTime = await getAirsTime(show.tmdb_id);
-        if (airsTime) {
-          const notYetAired = nowHour < airsTime.hour || (nowHour === airsTime.hour && nowMinute < airsTime.minute);
-          if (notYetAired) return null;
+          const episodes = (season.episodes || []).map((ep: any) => ({
+            ...ep, season: s, watched: watchedKeys.has(`${s}x${ep.episode_number}`),
+          }));
+          todayEp ??= episodes.find((ep: any) => !ep.watched && ep.air_date === today);
+          // Veille : uniquement le PREMIER épisode de cette date, sinon une
+          // saison sortie d'un bloc renotifierait le suivant après visionnage.
+          yesterdayEp ??= episodes.find((ep: any) => ep.air_date === yesterday);
         }
 
-        return {
-          title: `${show.title}: l'épisode ${nextEp.episode_number} est sorti 📺`,
-          body: `Saison ${nextEpSeason}${nextEp.name ? " · " + nextEp.name : ""}`,
-          url: `#/episode/${show.tmdb_id}-${nextEpSeason}-${nextEp.episode_number}`,
-          mediaType: "tv", tmdbId: String(show.tmdb_id), season: nextEpSeason, episode: nextEp.episode_number,
-        };
+        // Créneau connu : on attend qu'il soit passé (épisode du jour
+        // seulement). Créneau inconnu : dès que la date correspond.
+        if (todayEp) {
+          const airsTime = await getAirsTime(show.tmdb_id);
+          if (airsTime && (nowHour < airsTime.hour || (nowHour === airsTime.hour && nowMinute < airsTime.minute))) {
+            todayEp = null;
+          }
+        }
+
+        return [yesterdayEp?.watched ? null : yesterdayEp, todayEp].filter(Boolean).map((ep: any) => ({
+          title: `${show.title}: l'épisode ${ep.episode_number} est sorti 📺`,
+          body: `Saison ${ep.season}${ep.name ? " · " + ep.name : ""}`,
+          url: `#/episode/${show.tmdb_id}-${ep.season}-${ep.episode_number}`,
+          mediaType: "tv" as const, tmdbId: String(show.tmdb_id), season: ep.season, episode: ep.episode_number,
+        }));
       } catch (e) {
         console.error(`TMDB série ${show.tmdb_id}`, e);
-        return null;
+        return [];
       }
     };
 
@@ -278,7 +306,36 @@ serve(async (req) => {
     const showsToCheck = watchingShows || [];
     for (let i = 0; i < showsToCheck.length; i += 10) {
       const results = await Promise.all(showsToCheck.slice(i, i + 10).map(checkShow));
-      for (const c of results) if (c) candidates.push(c);
+      for (const found of results) candidates.push(...found);
+    }
+
+    if (essai) {
+      let envoyes = 0;
+      const erreurs: unknown[] = [];
+      const userSubs = (subs || []).filter((s) => s.user_id === userId);
+      if (body.envoyer === true && candidates.length) {
+        const essaiPayload = candidates.length === 1 ? candidates[0] : {
+          title: `${candidates.length} nouveautés 🎬`,
+          body: candidates.map((n) => n.title).join(" · "),
+          url: "#/upcoming",
+        };
+        for (const sub of userSubs) {
+          try {
+            await webpush.sendNotification(
+              { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
+              JSON.stringify(essaiPayload)
+            );
+            envoyes++;
+          } catch (err: any) {
+            erreurs.push(err.statusCode ?? String(err));
+          }
+        }
+      }
+      return new Response(JSON.stringify({
+        jour: today, veille: yesterday,
+        trouves: candidates.map((c) => `${c.title} — ${c.body}`),
+        appareils: userSubs.length, envoyes, erreurs,
+      }, null, 2), { headers: { "Content-Type": "application/json" } });
     }
 
     if (!candidates.length) continue;
@@ -291,6 +348,7 @@ serve(async (req) => {
         season: c.season, episode: c.episode, sent_date: today,
       });
       if (!error) toSend.push(c);
+      else if (error.code !== "23505") console.error("Verrou anti-doublon impossible", error);
     }
     if (!toSend.length) continue;
 
@@ -298,7 +356,7 @@ serve(async (req) => {
       toSend.length === 1
         ? toSend[0]
         : {
-            title: `${toSend.length} nouveautés aujourd'hui 🎬`,
+            title: `${toSend.length} nouveautés 🎬`,
             body: toSend.map((n) => n.title).join(" · "),
             url: "#/upcoming",
           };
