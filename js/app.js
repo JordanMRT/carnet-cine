@@ -521,6 +521,7 @@ function activeWrappedYear() {
 function bindShellEvents() {
   qs("#logout-btn").addEventListener("click", async () => {
     try {
+      await releasePushSubscription(); // tant que la session permet encore d'écrire
       await DB.signOut();
     } catch (err) {
       toast(err.message, "error");

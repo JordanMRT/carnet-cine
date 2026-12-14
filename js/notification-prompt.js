@@ -102,6 +102,21 @@ async function subscribeToPushNotifications() {
 //  - abonnement disparu ou expiré : on se réabonne en silence, sauf si
 //    l'utilisateur l'avait désactivé lui-même.
 let pushSyncDone = false;
+
+// À la déconnexion : cet appareil ne doit plus recevoir les notifications du
+// compte qui part. On ne retire que sa ligne en base ; l'abonnement du
+// navigateur est conservé, le compte suivant le réenregistre pour lui.
+async function releasePushSubscription() {
+  pushSyncDone = false; // sinon une reconnexion sans recharger ne réabonne pas
+  try {
+    const registration = await navigator.serviceWorker?.getRegistration();
+    const subscription = await registration?.pushManager?.getSubscription();
+    if (subscription) await DB.deletePushSubscription(subscription.endpoint);
+  } catch (err) {
+    console.warn("Retrait de l'abonnement push impossible :", err);
+  }
+}
+
 async function syncPushSubscription() {
   if (pushSyncDone) return;
   if (!isStandalone()) return;
