@@ -1,9 +1,9 @@
 {
-  "version": "2026-12-12",
+  "version": "2026-12-14",
   "highlights": [
-    "What's new (v 2.9.1) ? 🍿",
-    "Rendez-vous le 20 décembre pour le récap' de ton année.",
-    "Correction d'un bug majeur affectant les notifications.",
-    "Distribution de chocolat chaud."
+    "What's new (v 2.9.2) ? 🍿",
+    "Les épisodes diffusés tard le soir sont notifiés le lendemain matin.",
+    "Se déconnecter est possible depuis les paramètres.",
+    "Plusieurs corrections de sécurité et de fiabilité."
   ]
 }
