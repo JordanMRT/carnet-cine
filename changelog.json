@@ -1,9 +1,8 @@
 {
-  "version": "2026-12-14",
+  "version": "2026-12-15",
   "highlights": [
-    "What's new (v 2.9.2) ? 🍿",
-    "Les épisodes diffusés tard le soir sont notifiés le lendemain matin.",
+    "What's new (v 2.9.3) ? 🍿",
     "Se déconnecter est possible depuis les paramètres.",
-    "Plusieurs corrections de sécurité et de fiabilité."
+    "Plus de stabilité en coulisses."
   ]
 }
