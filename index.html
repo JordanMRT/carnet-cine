@@ -249,8 +249,13 @@
   <p class="loading">Chargement…</p>
 </div>
 
-<!-- Supabase JS client (CDN) -->
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2" defer></script>
+<!-- Supabase JS client (CDN) : version figée + empreinte SRI, pour qu'une nouvelle
+     release (ou un CDN compromis) ne puisse pas changer l'app sans qu'on le décide.
+     Pour mettre à jour : choisir une version vieille d'au moins 2 semaines, puis
+     recalculer l'empreinte : openssl dgst -sha384 -binary supabase.js | openssl base64 -A -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"
+  integrity="sha384-A97u3Qnt9GZHURO9YJZRe7VQgGUeFzcv6I1oIGnUTxQrCxnpQMwR0/G8F2zt9abZ"
+  crossorigin="anonymous" defer></script>
 
 <script src="js/config.js" defer></script>
 <script src="js/utils.js" defer></script>
