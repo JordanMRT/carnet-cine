@@ -2003,11 +2003,11 @@ if (typeof lucide !== "undefined") lucide.createIcons();
 
       const quickLogBtn = qs("#quick-log-btn");
       hapticTrigger(quickLogBtn);
-      quickLogBtn?.addEventListener("click", () => logMediaEntry(false));
+      quickLogBtn?.addEventListener("click", () => runOnce(`movie_${id}`, () => logMediaEntry(false)));
 
       const mediaRewatchBtn = qs("#media-rewatch-btn");
       hapticTrigger(mediaRewatchBtn);
-      mediaRewatchBtn?.addEventListener("click", () => logMediaEntry(true));
+      mediaRewatchBtn?.addEventListener("click", () => runOnce(`movie_${id}`, () => logMediaEntry(true)));
       const mediaUndoBtn = qs("#media-undo-btn");
       hapticTrigger(mediaUndoBtn);
       mediaUndoBtn?.addEventListener("click", () =>
@@ -3429,9 +3429,29 @@ function buildEpisodeEntry(ctx, watchedDate, { rewatch = false, ep = null } = {}
   };
 }
 
+// Une action ne repart pas tant que la précédente (même clé) n'est pas
+// terminée, refresh compris : un double appui lisait App.diary encore vide
+// et créait deux entrées pour un seul visionnage.
+const actionsInFlight = new Set();
+async function runOnce(key, action) {
+  if (actionsInFlight.has(key)) return;
+  actionsInFlight.add(key);
+  try {
+    await action();
+  } finally {
+    actionsInFlight.delete(key);
+  }
+}
+
 // Coche rapide : ajoute une entrée si l'épisode n'est pas vu, ou retire
 // TOUTES les entrées (y compris les revisionnages) si on décoche.
-async function toggleEpisodeWatched(ctx, btnEl, onDone) {
+function toggleEpisodeWatched(ctx, btnEl, onDone) {
+  return runOnce(`tv_${ctx.tmdb_id}_${ctx.season}_${ctx.episode}`, () =>
+    toggleEpisodeWatchedNow(ctx, btnEl, onDone)
+  );
+}
+
+async function toggleEpisodeWatchedNow(ctx, btnEl, onDone) {
   // Hors du bloc try, pour pouvoir annuler la mise à jour optimiste des
   // épisodes rattrapés en cas d'échec de la requête (cf. catch plus bas).
   let catchUpListEl = null;
@@ -3632,7 +3652,13 @@ async function undoLastEpisodeWatch(ctx, onDone) {
 }
 
 // Ajoute un revisionnage (rewatch) pour un épisode déjà vu.
-async function addEpisodeRewatch(ctx, onDone) {
+function addEpisodeRewatch(ctx, onDone) {
+  return runOnce(`tv_${ctx.tmdb_id}_${ctx.season}_${ctx.episode}`, () =>
+    addEpisodeRewatchNow(ctx, onDone)
+  );
+}
+
+async function addEpisodeRewatchNow(ctx, onDone) {
   try {
     const entry = buildEpisodeEntry(ctx, todayLocal(), { rewatch: true });
     // La ligne renvoyée porte id et created_at : sans eux, "annuler le dernier
@@ -3985,6 +4011,15 @@ function renderPosterDock(card, closeDock) {
       const value = Number(starBtn.dataset.value);
       starBtn.addEventListener("click", async (e) => {
         e.stopPropagation();
+        // La note d'un film est portée par ses visionnages : sans visionnage,
+        // setWorkRating n'écrirait rien alors que le toast annoncerait le contraire.
+        const isUnwatchedMovie =
+          mediaType === "movie" &&
+          !App.diary.some((d) => d.media_type === "movie" && String(d.tmdb_id) === String(tmdbId));
+        if (isUnwatchedMovie) {
+          toast("Marque d'abord ce film comme vu pour le noter.");
+          return;
+        }
         const isRemoving = currentRating === value;
         const nextValue = isRemoving ? 0 : value;
         applyPreview(nextValue);
@@ -4069,6 +4104,7 @@ function renderPosterDock(card, closeDock) {
     });
   }
 
+  let dockActionStarted = false;
   dock.addEventListener("click", async (e) => {
     const btn = e.target.closest(".poster-dock-btn");
     if (!btn || btn.classList.contains("poster-dock-btn--disabled")) return;
@@ -4086,6 +4122,8 @@ function renderPosterDock(card, closeDock) {
     }
 
     if (action === "watched") {
+      if (dockActionStarted) return;
+      dockActionStarted = true; // le dock est refermé à la fin, jamais réutilisé
       try {
         if (mediaType === "movie") {
           await DB.addDiaryEntry({
