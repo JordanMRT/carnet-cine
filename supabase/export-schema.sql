@@ -35,6 +35,8 @@ select jsonb_pretty(jsonb_build_object(
           from information_schema.role_table_grants
           where table_schema = 'public' and grantee in ('anon', 'authenticated', 'service_role')
           group by table_name, grantee) g),
+  'function_acl', (select jsonb_agg(jsonb_build_object('name', p.proname, 'acl', p.proacl::text) order by p.proname)
+    from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind in ('f', 'p')),
   'cron', (select jsonb_agg(jsonb_build_object('name', jobname, 'schedule', schedule) order by jobname) from cron.job),
   'extensions', (select jsonb_agg(extname order by extname) from pg_extension)
 )) as schema_prod;

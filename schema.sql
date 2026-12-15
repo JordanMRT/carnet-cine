@@ -455,9 +455,13 @@ begin
 end;
 $function$;
 
--- Droits d'exécution (à vérifier avec la requête de contrôle en bas de ce fichier) :
+-- Droits d'exécution (relevés sur la prod le 2026-12-15) :
+-- wrapped_stats : réservée aux utilisateurs connectés (ni public, ni anon).
 revoke all on function public.wrapped_stats(int) from public, anon;
-grant execute on function public.wrapped_stats(int) to authenticated;
+grant execute on function public.wrapped_stats(int) to authenticated, service_role;
+-- has_accepted_follow : droits par défaut de Supabase (public, anon, authenticated,
+-- service_role). Sans risque : le filtre auth.uid() la rend inerte pour anon.
+grant execute on function public.has_accepted_follow(uuid, uuid) to anon, authenticated, service_role;
 
 -- ============================================================================
 -- ROW LEVEL SECURITY
@@ -604,8 +608,3 @@ grant all on public.season_ratings to anon, authenticated, service_role;
 --   )
 -- $$);
 -- (timeout_milliseconds : sans lui, pg_net coupe l'attente à 5 s.)
-
--- ============================================================================
--- CONTRÔLE — droits d'exécution des fonctions (non couverts par l'export de structure)
--- ============================================================================
--- select proname, proacl from pg_proc where pronamespace = 'public'::regnamespace;
