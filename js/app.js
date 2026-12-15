@@ -3890,7 +3890,13 @@ async function findNextUnwatchedEpisode(item) {
       return null; // saison indisponible côté TMDB : pas d'action plutôt qu'un crash
     }
     const episodes = season.episodes || [];
-    const next = episodes.find((ep) => !watchedKeys.has(`${s}x${ep.episode_number}`));
+    // Un épisode pas encore diffusé ne peut pas être "vu" (même règle que la
+    // coche de saison) : sans cette garde, l'appui long cochait l'épisode à venir.
+    const today = todayLocal();
+    const next = episodes.find(
+      (ep) =>
+        !watchedKeys.has(`${s}x${ep.episode_number}`) && !(ep.air_date && ep.air_date > today)
+    );
     if (next) {
       return {
         season: s,
@@ -3902,6 +3908,22 @@ async function findNextUnwatchedEpisode(item) {
     }
   }
   return null; // tout est déjà vu
+}
+
+// Genres, durée et date de sortie viennent de TMDB (la bibliothèque ne les
+// stocke pas) : sans eux, un visionnage logué depuis le dock n'apparaissait
+// dans aucun genre des stats. En cas d'échec TMDB, on logue quand même sans.
+async function dockWorkDetails(mediaType, tmdbId) {
+  try {
+    const data = mediaType === "movie" ? await TMDB.getMovie(tmdbId) : await TMDB.getTv(tmdbId);
+    return {
+      genres: (data.genres || []).map((g) => String(g.id)),
+      runtime: data.runtime || null,
+      releaseDate: data.release_date || null,
+    };
+  } catch {
+    return { genres: [], runtime: null, releaseDate: null };
+  }
 }
 
 // Déclenché dès le pointerdown (voir onPressStart dans bindPosterLongPress) :
@@ -4126,6 +4148,7 @@ function renderPosterDock(card, closeDock) {
       dockActionStarted = true; // le dock est refermé à la fin, jamais réutilisé
       try {
         if (mediaType === "movie") {
+          const details = await dockWorkDetails("movie", tmdbId);
           await DB.addDiaryEntry({
             user_id: App.session.user.id,
             tmdb_id: Number(tmdbId),
@@ -4138,20 +4161,21 @@ function renderPosterDock(card, closeDock) {
             rating: null,
             rewatch: false,
             note: null,
-            genres: [],
-            runtime_minutes: null,
-            air_date: null,
+            genres: details.genres,
+            runtime_minutes: details.runtime,
+            air_date: details.releaseDate,
           });
           toast("Marqué comme vu 🎟️", "ticket");
           await App.refreshSilently();
           App.route();
         } else if (item && nextEpisode) {
+          const details = await dockWorkDetails("tv", tmdbId);
           await toggleEpisodeWatched(
             {
               tmdb_id: Number(tmdbId),
               title: item.title,
               poster_path: item.poster_path,
-              genres: [],
+              genres: details.genres,
               season: nextEpisode.season,
               episode: nextEpisode.episode,
               runtime_minutes: nextEpisode.runtime,
