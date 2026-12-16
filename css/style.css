@@ -95,6 +95,8 @@ button, input, select, textarea { font-family: inherit; }
 }
 .btn--accent { background: var(--coral); color: var(--ink); border-color: var(--coral); }
 .btn--ghost { background: transparent; }
+.btn--small { padding: 0.4em 0.9em; font-size: 0.8rem; color: var(--muted); }
+.btn--small:hover { color: var(--cream); }
 .btn--primary-log {background: var(--mustard);
     color: var(--ink);
     border-color: var(--mustard);
@@ -1331,7 +1333,7 @@ a.filter-btn { text-decoration: none; display: inline-flex; align-items: center;
 }
 
 .modal--confirm { max-width: 340px; }
-.modal-confirm-text { font-size: 0.95rem; line-height: 1.5; margin: 0.2rem 0 0.6rem; }
+.modal-confirm-text { font-size: 0.95rem; line-height: 1.5; margin: 0.2rem 0 0.6rem; white-space: pre-line; }
 .modal-confirm-hint {
   font-style: italic;
   color: var(--muted);

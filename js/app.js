@@ -1256,8 +1256,31 @@ function followerCard(f) {
         ${avatarUrl ? "" : `<span class="profile-avatar-fallback">${escapeHtml(username[0]?.toUpperCase() || "?")}</span>`}
       </div>
       <span class="user-result-name">${escapeHtml(username)}</span>
+      ${removeRelationButton(f.follower_id, username)}
     </div>
   `;
+}
+
+function removeRelationButton(userId, username) {
+  return `<button class="btn btn--small remove-relation-btn" data-user-id="${userId}" data-username="${escapeHtml(username)}"><i data-lucide="user-minus"></i>Retirer</button>`;
+}
+
+// Confirmation puis suppression de la relation dans les deux sens, sans
+// prévenir l'autre personne. Renvoie false si l'utilisateur annule.
+async function removeRelationWith(userId, username) {
+  const confirmed = await showConfirm(
+    `Retirer ${username} ?\nVous n'aurez plus accès à la bibliothèque l'un de l'autre.`,
+    {
+      confirmLabel: "Oui, retirer",
+      cancelLabel: "Annuler",
+      hint: "Aucune notification n'est envoyée. Pour vous suivre à nouveau, l'un de vous devra renvoyer une demande.",
+    }
+  );
+  if (!confirmed) return false;
+  await DB.removeRelation(App.session.user.id, userId);
+  App.following = await DB.getMyFollowingList(App.session.user.id);
+  toast(`Relation avec ${username} retirée.`, "success");
+  return true;
 }
 
 function bindSocialEvents() {
@@ -1300,12 +1323,25 @@ function bindSocialEvents() {
   );
 
   list.addEventListener("click", async (e) => {
+    const removeBtn = e.target.closest(".remove-relation-btn");
+    if (removeBtn) {
+      removeBtn.disabled = true;
+      try {
+        if (await removeRelationWith(removeBtn.dataset.userId, removeBtn.dataset.username)) render();
+        else removeBtn.disabled = false;
+      } catch (err) {
+        removeBtn.disabled = false;
+        toast(err.message, "error");
+      }
+      return;
+    }
+    // Demande envoyée, pas encore acceptée : rien à couper, on l'annule simplement.
     const unfollowBtn = e.target.closest(".unfollow-btn");
     if (unfollowBtn) {
       unfollowBtn.disabled = true;
       try {
         await DB.unfollow(unfollowBtn.dataset.followId);
-        toast("Désabonnement effectué.", "success");
+        toast("Demande annulée.", "success");
         render();
       } catch (err) {
         unfollowBtn.disabled = false;
@@ -1489,7 +1525,11 @@ function followingCard(f) {
         ${avatarUrl ? "" : `<span class="profile-avatar-fallback">${escapeHtml(username[0]?.toUpperCase() || "?")}</span>`}
       </div>
       <span class="user-result-name">${escapeHtml(username)}${statusLabel}</span>
-      <button class="btn btn--ghost unfollow-btn" data-follow-id="${f.id}">Se désabonner</button>
+      ${
+        f.status === "pending"
+          ? `<button class="btn btn--small unfollow-btn" data-follow-id="${f.id}">Annuler la demande</button>`
+          : removeRelationButton(f.followed_id, username)
+      }
     </div>
   `;
 }
@@ -2216,7 +2256,7 @@ function otherProfileHeaderHTML(profile, followStatus) {
 
   const followActionHTML =
     followStatus === "accepted"
-      ? `<button class="btn btn--ghost profile-banner-follow-btn other-profile-unfollow-btn">Se désabonner</button>`
+      ? `<button class="btn btn--ghost profile-banner-follow-btn other-profile-unfollow-btn" data-username="${escapeHtml(username)}">Retirer</button>`
       : followStatus === "pending"
       ? `<button class="btn btn--ghost profile-banner-follow-btn" disabled>Demande envoyée</button>`
       : `<button class="btn btn--accent profile-banner-follow-btn other-profile-follow-btn">Suivre</button>`;
@@ -2337,13 +2377,9 @@ function bindOtherUserProfileEvents(userId) {
     const unfollowBtn = e.target.closest(".other-profile-unfollow-btn");
     if (unfollowBtn) {
       unfollowBtn.disabled = true;
-      const myFollow = App.following.find((f) => f.followed_id === currentUserId);
-      if (!myFollow) return;
       try {
-        await DB.unfollow(myFollow.id);
-        toast("Désabonnement effectué.", "success");
-        App.following = await DB.getMyFollowingList(App.session.user.id);
-        App.route();
+        if (await removeRelationWith(currentUserId, unfollowBtn.dataset.username)) App.route();
+        else unfollowBtn.disabled = false;
       } catch (err) {
         unfollowBtn.disabled = false;
         toast(err.message, "error");

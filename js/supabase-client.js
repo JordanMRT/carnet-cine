@@ -345,6 +345,19 @@ async verifyOtp(email, code) {
     if (error) throw error;
   },
 
+  // Une relation acceptée est mutuelle (accepter une demande crée aussi le suivi
+  // retour) : "Retirer" coupe les deux sens d'un coup. La RLS autorise chacun des
+  // deux à supprimer une ligne de follows où il apparaît.
+  async removeRelation(myId, otherId) {
+    const { error } = await supabaseClient
+      .from("follows")
+      .delete()
+      .or(
+        `and(follower_id.eq.${myId},followed_id.eq.${otherId}),and(follower_id.eq.${otherId},followed_id.eq.${myId})`
+      );
+    if (error) throw error;
+  },
+
   // ---------- LIBRARY (bibliothèque : à voir / en cours / terminé) ----------
   async getLibrary(userId) {
     return this._getAllPages("library", userId, [
