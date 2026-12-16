@@ -82,7 +82,7 @@ const TicketShare = {
     ctx.clip();
     try {
       const img = await loadImageCORS(tmdbImageProxyUrl(TMDB.posterUrl(item.poster_path, "w342")));
-      ctx.drawImage(img, 0, 0, posterW, H);
+      drawImageCover(ctx, img, 0, 0, posterW, H);
     } catch {
       ctx.fillStyle = ink;
       ctx.fillRect(0, 0, posterW, H);
