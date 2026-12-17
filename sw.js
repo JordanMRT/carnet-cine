@@ -1,4 +1,4 @@
-const SW_VERSION = "2026-12-17-1"; // ⚠️ change cette valeur à chaque déploiement
+const SW_VERSION = "2026-12-17-2"; // ⚠️ change cette valeur à chaque déploiement
 const CACHE_NAME = `timetobinge-${SW_VERSION}`;
 
 // App shell : fichiers statiques du projet, mis en cache dès l'installation
@@ -36,6 +36,9 @@ const APP_SHELL = [
   "./js/wrapped.js",
   "./js/ticket-story.js",
   "./js/wrapped-ui.js",
+  "./js/wrapped-anim.js",
+  "./css/wrapped-anim.css",
+  "./ttb-logo-ticket.png",
 ];
 
 self.addEventListener("install", (event) => {
@@ -83,29 +86,52 @@ self.addEventListener("message", (event) => {
 // statiques same-origin ci-dessus) : les données (Supabase) et les
 // métadonnées/images (TMDB) partent toujours au réseau, pour ne jamais
 // afficher un journal ou des posters obsolètes.
+//
+// L'app shell se met à jour par UNE seule voie : le changement de SW_VERSION
+// (nouveau cache précaché d'un bloc à l'installation, activé quand l'utilisateur
+// touche "Mettre à jour"). Aucun fichier n'est rafraîchi individuellement en
+// arrière-plan : c'est ce qui permettait à un ancien service worker d'écrire des
+// fichiers neufs dans son cache pendant une mise à jour, et de servir un mélange
+// d'anciens et de nouveaux fichiers.
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
 
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return; // TMDB, Supabase, polices, etc.
+  // Vérification de mise à jour : toujours le réseau, jamais le cache.
+  if (url.pathname.endsWith("/changelog.json")) return;
+  // Développement local (Live Server) : jamais de cache, sinon un fichier modifié
+  // n'apparaîtrait qu'après un changement de SW_VERSION.
+  if (url.hostname === "localhost" || url.hostname === "127.0.0.1") return;
 
   event.respondWith(
-    caches.match(req).then((cached) => {
-      const network = fetch(req)
-        .then((res) => {
-          if (res && res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
-          }
-          return res;
-        })
-        .catch(() => cached);
-
-      // Cache-first pour un affichage instantané, avec revalidation en
-      // arrière-plan (stale-while-revalidate) pour rester à jour.
-      return cached || network;
-    })
+    (async () => {
+      const isNavigation = req.mode === "navigate";
+      let cache = null;
+      try {
+        // Uniquement le cache de CETTE version (jamais celui d'une autre).
+        cache = await caches.open(CACHE_NAME);
+        // Une navigation peut porter une query (?src=notification) : on l'ignore
+        // pour retrouver la page précachée.
+        const cached = await cache.match(req, { ignoreSearch: isNavigation });
+        if (cached) return cached;
+      } catch (err) {
+        console.warn("Lecture du cache impossible, passage par le réseau :", err);
+      }
+      // Fichier absent du cache : réseau (jamais de page blanche à cause du cache).
+      try {
+        return await fetch(req);
+      } catch (err) {
+        // Hors ligne : une navigation retombe sur l'app shell plutôt que sur
+        // la page d'erreur du navigateur.
+        if (isNavigation && cache) {
+          const shell = (await cache.match("./index.html")) || (await cache.match("./"));
+          if (shell) return shell;
+        }
+        throw err;
+      }
+    })()
   );
 });
 
