@@ -404,14 +404,124 @@ function buildMoviesCsv(diary) {
   return Papa.unparse(rows, { columns: ["movie_name", "type", "created_at", "release_date", "runtime"] });
 }
 
+// Export complet, lisible par une machine : tout ce qui appartient à
+// l'utilisateur, et rien d'autre (ni abonnés, ni abonnements, ni données de
+// notification). Les colonnes sont listées une à une plutôt que recopiées en
+// bloc : aucun identifiant interne ne fuit, et ce qui est recalculable
+// (progression, totaux d'épisodes, moyennes) n'est pas exporté.
+// L'identifiant TMDB (tmdb_id) sert de clé commune pour migrer vers un autre outil.
+const EXPORT_FORMAT_VERSION = 1;
+
+function buildFullExportJson({ profile, library, diary, favorites, badges }) {
+  const data = {
+    format: "ttb-export",
+    version: EXPORT_FORMAT_VERSION,
+    exported_at: new Date().toISOString(),
+    source: "Time To Binge",
+    account: {
+      username: profile?.username ?? null,
+      visibility: profile?.visibility ?? null,
+      searchable: profile?.is_searchable ?? null,
+    },
+    library: (library || []).map((l) => ({
+      media_type: l.media_type,
+      tmdb_id: l.tmdb_id,
+      title: l.title,
+      poster_path: l.poster_path ?? null,
+      status: l.status,
+      series_rating: l.series_rating ?? null,
+      rewatch_started_at: l.rewatch_started_at ?? null,
+      added_at: l.added_at ?? null,
+      first_watched_date: l.first_watched_date ?? null,
+      last_watched_date: l.last_watched_date ?? null,
+    })),
+    diary: (diary || []).map((e) => ({
+      media_type: e.media_type,
+      tmdb_id: e.tmdb_id ?? null,
+      title: e.title,
+      poster_path: e.poster_path ?? null,
+      season: e.season ?? null,
+      episode: e.episode ?? null,
+      watched_date: e.watched_date,
+      rating: e.rating ?? null,
+      note: e.note ?? null,
+      rewatch: Boolean(e.rewatch),
+      genres: e.genres || [],
+      runtime_minutes: e.runtime_minutes ?? null,
+      air_date: e.air_date ?? null,
+      logged_at: e.created_at ?? null,
+    })),
+    favorites: (favorites || []).map((f) => ({
+      media_type: f.media_type,
+      tmdb_id: f.tmdb_id,
+      title: f.title ?? null,
+      poster_path: f.poster_path ?? null,
+      added_at: f.created_at ?? null,
+    })),
+    badges: (badges || []).map((b) => ({
+      badge_key: b.badge_key,
+      tier: b.tier ?? 1,
+      earned_at: b.earned_at ?? null,
+    })),
+  };
+  return JSON.stringify(data, null, 2);
+}
+
+function buildExportReadme() {
+  return `TIME TO BINGE — EXPORT DE TES DONNÉES
+======================================
+
+Ce dossier contient uniquement TES données. Il comprend tes notes et tes
+commentaires personnels : garde-le en lieu sûr.
+
+FICHIERS
+--------
+ttb-export.json   Export complet (format ouvert, version ${EXPORT_FORMAT_VERSION}). À utiliser pour sauvegarder
+                  tes données ou les migrer vers un autre outil.
+ttb-series.csv    Séries, un épisode par ligne. Réimportable dans TTB.
+ttb-films.csv     Films, un visionnage par ligne. Réimportable dans TTB.
+                  (Les deux CSV ne contiennent pas tes notes ni tes commentaires.)
+
+CONTENU DE ttb-export.json
+--------------------------
+format, version, exported_at, source   Identification du fichier.
+account       username, visibility (public / followers / private), searchable.
+library       Ta bibliothèque : une entrée par film ou série.
+                media_type (movie | tv), tmdb_id, title, poster_path,
+                status (watchlist | watching | completed | dropped),
+                series_rating (ta note de série), rewatch_started_at,
+                added_at, first_watched_date, last_watched_date.
+diary         Ton journal : un visionnage par entrée (un film, un épisode, un revisionnage).
+                media_type, tmdb_id, title, poster_path, season, episode
+                (null pour un film), watched_date, rating, note (ton commentaire),
+                rewatch (true | false), genres (identifiants TMDB), runtime_minutes,
+                air_date (date de sortie), logged_at (date d'enregistrement).
+favorites     media_type, tmdb_id, title, poster_path, added_at.
+badges        badge_key, tier, earned_at.
+
+CLÉ COMMUNE : tmdb_id est l'identifiant The Movie Database (themoviedb.org),
+utilisé par la plupart des outils de suivi de films et de séries.
+Les poster_path sont des chemins d'images TMDB.
+
+N'y figurent pas : tes abonnés et abonnements, tes appareils de notification,
+et les données calculables (progression, totaux d'épisodes, moyennes).
+`;
+}
+
 // Point d'entrée : construit le zip ttb-export-{date}.zip et déclenche le
-// téléchargement. `onProgress` est optionnel (ex: pour afficher un toast
+// téléchargement. `full` regroupe les données complètes de l'utilisateur
+// (profile, library, diary, favorites, badges), relues en base juste avant.
+// `onProgress` est optionnel (ex: pour afficher un toast
 // "Préparation de l'export…" pendant le chargement de JSZip).
-async function exportDiaryAsZip(diary, onProgress) {
+async function exportDiaryAsZip(diary, onProgress, full) {
   onProgress?.("Préparation de l'export…");
   await loadJSZip();
 
   const zip = new JSZip();
+  if (full) {
+    zip.file("LISEZMOI.txt", buildExportReadme());
+    zip.file("ttb-export.json", buildFullExportJson(full));
+  }
   zip.file("ttb-series.csv", buildShowsCsv(diary));
   zip.file("ttb-films.csv", buildMoviesCsv(diary));
 

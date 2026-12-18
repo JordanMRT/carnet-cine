@@ -799,7 +799,23 @@ function bindSettingsEvents() {
     const btn = e.currentTarget;
     btn.disabled = true;
     try {
-      await exportDiaryAsZip(App.diary, (msg) => (btn.textContent = msg));
+      // Relecture en base, filtrée sur ton compte : l'export est complet et ne
+      // contient que tes données (ni celles des personnes que tu suis).
+      const userId = App.session.user.id;
+      const [profile, library, diary, favorites, badges] = await Promise.all([
+        DB.getMyProfile(userId),
+        DB.getLibrary(userId),
+        DB.getDiary(userId),
+        DB.getFavorites(userId),
+        DB.getEarnedBadges(userId),
+      ]);
+      await exportDiaryAsZip(diary, (msg) => (btn.textContent = msg), {
+        profile,
+        library,
+        diary,
+        favorites,
+        badges,
+      });
       toast("Données exportées avec succès.", "success");
     } catch (err) {
       toast(err.message, "error");
@@ -5405,8 +5421,8 @@ function settingsTemplate() {
       <section class="stats-section-export">
         <h2>Sauvegarder mes données</h2>
         <p class="import-hint">
-          Télécharge un ZIP contenant deux CSV (séries et films).<br>
-          <br><em>(Réimportable directement via les boutons "Importer mes séries"/"Importer mes films" ci-dessus.<br>Note : les notes attribuées ne sont pas conservées, les revisionnages oui.)</em>
+          Télécharge un ZIP contenant tes données complètes en JSON (journal avec notes et commentaires, bibliothèque, favoris, badges) et deux CSV (séries et films).<br>
+          <br><em>(Les CSV sont réimportables via les boutons "Importer mes séries"/"Importer mes films" ci-dessus, mais ne conservent pas tes notes : le JSON, oui. Seules tes propres données y figurent.)</em>
         </p>
         <button id="export-data-btn" class="btn btn--ghost">Exporter mes données</button>
       </section>
