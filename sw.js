@@ -1,4 +1,4 @@
-const SW_VERSION = "2026-12-18-1"; // ⚠️ change cette valeur à chaque déploiement
+const SW_VERSION = "2026-12-19-1"; // ⚠️ change cette valeur à chaque déploiement
 const CACHE_NAME = `timetobinge-${SW_VERSION}`;
 
 // App shell : fichiers statiques du projet, mis en cache dès l'installation
@@ -34,6 +34,7 @@ const APP_SHELL = [
   "./js/update-prompt.js",
   "./js/app.js",
   "./js/wrapped.js",
+  "./js/layouts.js",
   "./js/ticket-story.js",
   "./js/wrapped-ui.js",
   "./js/wrapped-anim.js",

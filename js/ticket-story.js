@@ -43,7 +43,17 @@ const TicketStory = {
     }
   },
 
+  // Positions, tailles et visibilité viennent de js/layouts.js
+  // (TTB_LAYOUTS.story), généré par tools/story-editor.html. Les couleurs
+  // restent celles du thème actif, résolues au moment du dessin.
+  _layout() {
+    const list = window.TTB_LAYOUTS?.story;
+    if (!list?.length) throw new Error("js/layouts.js manquant ou vide.");
+    return Object.fromEntries(list.map((el) => [el.id, el]));
+  },
+
   async _render(item) {
+    const LY = this._layout();
     const W = 1080;
     const H = 1920;
     const canvas = document.createElement("canvas");
@@ -62,6 +72,7 @@ const TicketStory = {
     const bg = rootStyles.getPropertyValue("--bg").trim() || "#1b1d2a";
     const mustard = rootStyles.getPropertyValue("--mustard").trim() || "#e8a33d";
     const coral = rootStyles.getPropertyValue("--coral").trim() || "#e8636b";
+    const colors = { cream, muted, mustard, coral };
 
     await Promise.all([
       document.fonts.load('700 60px "Unbounded"').catch(() => {}),
@@ -74,220 +85,181 @@ const TicketStory = {
       document.fonts.load('400 30px "Nunito Sans"').catch(() => {}),
     ]);
 
+    // Les éléments placés sous le titre ("follow": "title") descendent d'une
+    // ligne de titre supplémentaire quand le titre passe sur 2 lignes.
+    let titleShift = 0;
+    const dy = (el) => (el.follow === "title" ? titleShift : 0);
+
+    // Texte positionné par le haut de sa boîte (même convention que l'éditeur).
+    const drawText = (el, str) => {
+      ctx.fillStyle = colors[el.color] || cream;
+      ctx.font = `${el.weight} ${el.size}px "${el.family}", sans-serif`;
+      ctx.textAlign = el.align;
+      const ax = el.align === "left" ? el.x : el.align === "center" ? el.x + el.w / 2 : el.x + el.w;
+      ctx.fillText(str, ax, el.y + dy(el) + el.size * 0.8);
+      ctx.textAlign = "left";
+    };
+
     // ---- Fond : halo radial discret teinté, façon carte "cover" du Wrapped ----
-    ctx.fillStyle = this._radialHalo(ctx, W, H, 0.5, 0.08, "#2c2a3a", bg, 0.7);
-    ctx.fillRect(0, 0, W, H);
+    if (LY.halo.visible) {
+      ctx.fillStyle = this._radialHalo(ctx, W, H, 0.5, LY.halo.cy, "#2c2a3a", bg, 0.7);
+      ctx.fillRect(0, 0, W, H);
+    }
 
     // ---- Perforation haut/bas (même langage visuel que Wrapped) ----
-    const dotY = [34, H - 34];
-    const dotR = 7;
-    const padX = 46;
-    const usableW = W - padX * 2 - dotR * 2;
-    const gap = usableW / 7;
     ctx.fillStyle = "rgba(10,10,16,0.55)";
-    dotY.forEach((y) => {
-      for (let i = 0; i < 8; i++) {
-        const x = padX + dotR + gap * i;
+    [LY.dotsTop, LY.dotsBottom].forEach((d) => {
+      if (!d.visible) return;
+      for (let i = 0; i < d.n; i++) {
         ctx.beginPath();
-        ctx.arc(x, y, dotR, 0, Math.PI * 2);
+        ctx.arc(d.x + (d.w / (d.n - 1)) * i, d.y, d.r, 0, Math.PI * 2);
         ctx.fill();
       }
     });
 
-    const innerX = 60;
-    const innerY = 84;
-    const innerW = W - 120;
-    const innerBottom = H - 84;
-
     // ---- Eyebrow ----
-    const eyebrow =
-      item.media_type === "tv"
-        ? `SÉRIE · ${item.total_episodes || item.watched_episodes} ÉPISODES`
-        : "FILM";
-    ctx.fillStyle = mustard;
-    ctx.font = '800 28px "Nunito Sans", sans-serif';
-    ctx.textAlign = "left";
-    ctx.fillText(eyebrow, innerX, innerY + 28);
+    if (LY.eyebrow.visible) {
+      drawText(
+        LY.eyebrow,
+        item.media_type === "tv"
+          ? `SÉRIE · ${item.total_episodes || item.watched_episodes} ÉPISODES`
+          : "FILM"
+      );
+    }
 
     // ---- Pied de page ----
-    const footerBorderY = innerBottom - 74;
-    ctx.strokeStyle = border;
-    ctx.lineWidth = 2;
-    ctx.setLineDash([10, 10]);
-    ctx.beginPath();
-    ctx.moveTo(innerX, footerBorderY);
-    ctx.lineTo(innerX + innerW, footerBorderY);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    ctx.fillStyle = cream;
-    ctx.font = '700 30px "Unbounded", sans-serif';
-    ctx.fillText("Time To Binge", innerX, footerBorderY + 48);
-
-    ctx.fillStyle = muted;
-    ctx.font = '600 22px "Nunito Sans", sans-serif';
-    ctx.textAlign = "right";
-    ctx.fillText("#TimeToBinge", innerX + innerW, footerBorderY + 46);
-    ctx.textAlign = "left";
-
-    const contentTop = innerY + 74;
-    const contentW = innerW;
-
-    // ---- Affiche (grande, centrée) ----
-    const posterW = 740;
-    const posterH = 1110;
-    const posterX = innerX + (contentW - posterW) / 2;
-    const posterY = contentTop + 16;
-
-    ctx.save();
-    ctx.shadowColor = "rgba(0,0,0,0.5)";
-    ctx.shadowBlur = 60;
-    ctx.shadowOffsetY = 30;
-    ctx.fillStyle = ink;
-    roundRectPath(ctx, posterX, posterY, posterW, posterH, 26);
-    ctx.fill();
-    ctx.restore();
-
-    ctx.save();
-    roundRectPath(ctx, posterX, posterY, posterW, posterH, 26);
-    ctx.clip();
-    try {
-      const img = await loadImageCORS(tmdbImageProxyUrl(TMDB.posterUrl(item.poster_path, "w500")));
-      drawImageCover(ctx, img, posterX, posterY, posterW, posterH);
-    } catch {
-      const posterGrad = ctx.createLinearGradient(posterX, posterY, posterX + posterW, posterY + posterH);
-      posterGrad.addColorStop(0, "#3a3550");
-      posterGrad.addColorStop(1, "#211c30");
-      ctx.fillStyle = posterGrad;
-      ctx.fillRect(posterX, posterY, posterW, posterH);
-      ctx.globalAlpha = 0.35;
-      ctx.font = "160px sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText("🎬", posterX + posterW / 2, posterY + posterH / 2 + 50);
-      ctx.textAlign = "left";
-      ctx.globalAlpha = 1;
+    if (LY.footerLine.visible) {
+      const f = LY.footerLine;
+      ctx.strokeStyle = border;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([f.dash, f.dash]);
+      ctx.beginPath();
+      ctx.moveTo(f.x, f.y);
+      ctx.lineTo(f.x + f.w, f.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
     }
-    ctx.restore();
-    ctx.strokeStyle = border;
-    ctx.lineWidth = 3;
-    roundRectPath(ctx, posterX, posterY, posterW, posterH, 26);
-    ctx.stroke();
+    if (LY.brand.visible) drawText(LY.brand, "Time To Binge");
+    if (LY.hashtag.visible) drawText(LY.hashtag, "#TimeToBinge");
+
+    // ---- Affiche ----
+    const P = LY.poster;
+    if (P.visible) {
+      ctx.save();
+      ctx.shadowColor = "rgba(0,0,0,0.5)";
+      ctx.shadowBlur = 60;
+      ctx.shadowOffsetY = 30;
+      ctx.fillStyle = ink;
+      roundRectPath(ctx, P.x, P.y, P.w, P.h, P.radius);
+      ctx.fill();
+      ctx.restore();
+
+      ctx.save();
+      roundRectPath(ctx, P.x, P.y, P.w, P.h, P.radius);
+      ctx.clip();
+      try {
+        const img = await loadImageCORS(tmdbImageProxyUrl(TMDB.posterUrl(item.poster_path, "w500")));
+        drawImageCover(ctx, img, P.x, P.y, P.w, P.h);
+      } catch {
+        const posterGrad = ctx.createLinearGradient(P.x, P.y, P.x + P.w, P.y + P.h);
+        posterGrad.addColorStop(0, "#3a3550");
+        posterGrad.addColorStop(1, "#211c30");
+        ctx.fillStyle = posterGrad;
+        ctx.fillRect(P.x, P.y, P.w, P.h);
+        ctx.globalAlpha = 0.35;
+        ctx.font = `${(160 * P.w) / 740}px sans-serif`;
+        ctx.textAlign = "center";
+        ctx.fillText("🎬", P.x + P.w / 2, P.y + P.h / 2 + 50);
+        ctx.textAlign = "left";
+        ctx.globalAlpha = 1;
+      }
+      ctx.restore();
+      ctx.strokeStyle = border;
+      ctx.lineWidth = 3;
+      roundRectPath(ctx, P.x, P.y, P.w, P.h, P.radius);
+      ctx.stroke();
+    }
 
     // ---- Tampon rewatch (repris du ticket) ----
-    if (item.media_type === "movie" && item.watch_count > 1) {
+    const S = LY.stamp;
+    if (S.visible && item.media_type === "movie" && item.watch_count > 1) {
+      const k = S.size / 116;
       ctx.save();
-      ctx.translate(posterX + posterW - 70, posterY + 70);
-      ctx.rotate((-11 * Math.PI) / 180);
+      ctx.translate(S.x + S.size / 2, S.y + S.size / 2);
+      ctx.rotate((S.rot * Math.PI) / 180);
       ctx.globalAlpha = 0.92;
       ctx.fillStyle = coral;
       ctx.beginPath();
-      ctx.arc(0, 0, 58, 0, Math.PI * 2);
+      ctx.arc(0, 0, 58 * k, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = cream;
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 3 * k;
       ctx.beginPath();
-      ctx.arc(0, 0, 58, 0, Math.PI * 2);
+      ctx.arc(0, 0, 58 * k, 0, Math.PI * 2);
       ctx.stroke();
       ctx.fillStyle = cream;
       ctx.textAlign = "center";
-      ctx.font = '700 15px "Nunito Sans", sans-serif';
-      ctx.fillText("VISIONNÉ", 0, -6);
-      ctx.font = '700 28px "Unbounded", sans-serif';
-      ctx.fillText(`${item.watch_count} x`, 0, 24);
+      ctx.font = `700 ${15 * k}px "Nunito Sans", sans-serif`;
+      ctx.fillText("VISIONNÉ", 0, -6 * k);
+      ctx.font = `700 ${28 * k}px "Unbounded", sans-serif`;
+      ctx.fillText(`${item.watch_count} x`, 0, 24 * k);
       ctx.textAlign = "left";
       ctx.restore();
     }
 
     // ---- Perforation (rappel du ticket : ligne pointillée + encoches) ----
-    const perfY = posterY + posterH + 34;
-    ctx.strokeStyle = border;
-    ctx.lineWidth = 2;
-    ctx.setLineDash([6, 6]);
-    ctx.beginPath();
-    ctx.moveTo(posterX + 20, perfY);
-    ctx.lineTo(posterX + posterW - 20, perfY);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = bg;
-    [posterX, posterX + posterW].forEach((nx) => {
+    const F = LY.perf;
+    if (F.visible) {
+      ctx.strokeStyle = border;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 6]);
       ctx.beginPath();
-      ctx.arc(nx, perfY, 11, 0, Math.PI * 2);
-      ctx.fill();
-    });
-
-    let y = perfY + 78;
+      ctx.moveTo(F.x, F.y);
+      ctx.lineTo(F.x + F.w, F.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = bg;
+      [F.x - 20, F.x + F.w + 20].forEach((nx) => {
+        ctx.beginPath();
+        ctx.arc(nx, F.y, 11, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
 
     // ---- Titre ----
-    ctx.fillStyle = cream;
-    ctx.font = '700 60px "Unbounded", sans-serif';
-    ctx.textAlign = "center";
-    y = wrapText(ctx, item.title || "", innerX + contentW / 2, y, contentW - 60, 66, 2);
-    ctx.textAlign = "left";
-
-    y += 56;
-
-    // ---- Pastilles de genres ----
-    const genreNames = (item.genres || [])
-      .map((id) => (App.genreMaps[item.media_type] || {})[id])
-      .filter(Boolean)
-      .slice(0, 3);
-    if (genreNames.length) {
-      ctx.font = '600 26px "Nunito Sans", sans-serif';
-      const padPill = 24;
-      const pillGap = 16;
-      const widths = genreNames.map((g) => ctx.measureText(g.toUpperCase()).width + padPill * 2);
-      const totalW = widths.reduce((a, b) => a + b, 0) + pillGap * (genreNames.length - 1);
-      let px = innerX + (contentW - totalW) / 2;
-      const pillH = 52;
-      genreNames.forEach((g, i) => {
-        const w = widths[i];
-        ctx.strokeStyle = border;
-        ctx.lineWidth = 2;
-        roundRectPath(ctx, px, y, w, pillH, pillH / 2);
-        ctx.stroke();
-        ctx.fillStyle = muted;
-        ctx.textAlign = "center";
-        ctx.fillText(g.toUpperCase(), px + w / 2, y + 34);
-        ctx.textAlign = "left";
-        px += w + pillGap;
-      });
-      y += pillH + 54;
+    const Ti = LY.title;
+    if (Ti.visible) {
+      ctx.fillStyle = colors[Ti.color] || cream;
+      ctx.font = `${Ti.weight} ${Ti.size}px "${Ti.family}", sans-serif`;
+      ctx.textAlign = "center";
+      const firstBaseline = Ti.y + Ti.size * 0.8;
+      const lastBaseline = wrapText(ctx, item.title || "", Ti.x + Ti.w / 2, firstBaseline, Ti.w, Ti.lh, 2);
+      titleShift = lastBaseline - firstBaseline;
+      ctx.textAlign = "left";
     }
 
     // ---- Étoiles ----
-    if (item.avg_rating != null) {
+    const St = LY.stars;
+    if (St.visible && item.avg_rating != null) {
       const filled = Math.round((item.avg_rating / 10) * 5);
-      ctx.font = "50px sans-serif";
-      const starsWidth = 5 * 60;
-      let sx = innerX + (contentW - starsWidth) / 2;
+      const step = St.size * 1.2;
+      ctx.font = `${St.size}px sans-serif`;
+      let sx = St.x + (St.w - step * 5) / 2;
       for (let i = 0; i < 5; i++) {
         ctx.fillStyle = i < filled ? mustard : border;
-        ctx.fillText("★", sx, y);
-        sx += 60;
+        ctx.fillText("★", sx, St.y + dy(St) + St.size * 0.8);
+        sx += step;
       }
-      y += 58;
     }
 
     // ---- Date ----
-    ctx.fillStyle = muted;
-    ctx.font = '400 30px "Nunito Sans", sans-serif';
-    ctx.textAlign = "center";
-    ctx.fillText(`Vu le ${formatDate(item.last_watched_date)}`, innerX + contentW / 2, y);
-    ctx.textAlign = "left";
-    y += 56;
+    if (LY.date.visible) drawText(LY.date, `Vu le ${formatDate(item.last_watched_date)}`);
 
-    // ---- Code-barre (centré) ----
-    const bcW = 220;
-    const bcH = 34;
-    drawBarcode(
-      ctx,
-      `${item.tmdb_id}${item.last_watched_date}`,
-      innerX + (contentW - bcW) / 2,
-      y,
-      bcW,
-      bcH,
-      muted
-    );
+    // ---- Code-barre ----
+    const B = LY.barcode;
+    if (B.visible) {
+      drawBarcode(ctx, `${item.tmdb_id}${item.last_watched_date}`, B.x, B.y + dy(B), B.w, B.h, muted);
+    }
 
     return canvas;
   },
