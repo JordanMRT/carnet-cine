@@ -26,37 +26,78 @@ const WrappedAnim = {
     5: { html: (vm) => WrappedAnim._finalHTML(vm), start: (stage, vm) => WrappedAnim._finalStart(stage, vm) },
   },
 
+  // Garde-fou anti-plantage. Quand une carte animée est trop lourde, iOS tue la page
+  // sans lever d'exception (l'app recharge, puis « A problem repeatedly occurred »).
+  // Un marqueur est posé avant le montage d'une carte et effacé dès qu'elle est
+  // démontée ou que l'app passe en arrière-plan ; s'il est encore là à l'ouverture
+  // suivante, la page a été tuée : cette carte et les suivantes restent en image
+  // statique (l'export n'est pas concerné, il utilise toujours les canvas).
+  // ponytail: pas de réactivation automatique, l'état se vide en effaçant les données du site.
+  _GUARD: "ttb-wa-guard",
+  _FROM: "ttb-wa-static-from",
+
+  _ls(op, key, val) {
+    try {
+      if (op === "get") return localStorage.getItem(key);
+      if (op === "set") localStorage.setItem(key, val);
+      else localStorage.removeItem(key);
+    } catch {
+      // stockage indisponible : pas de garde-fou, les animations restent actives
+    }
+    return null;
+  },
+
   // frames : les .wrapped-card-frame du carrousel (une par carte, dans l'ordre).
-  // Retourne { activate(index), destroy() }.
+  // Retourne { activate(index), release(), destroy() }.
   attach(frames, vm) {
     const live = new Map(); // index → { stage, stop }
     const ro = new ResizeObserver((entries) => entries.forEach((e) => this._fit(e.target)));
     frames.forEach((f) => ro.observe(f));
 
-    const activate = (index) => {
-      live.forEach((v, k) => {
-        if (k !== index) {
-          v.stop();
-          v.stage.remove();
-          live.delete(k);
-        }
-      });
-      if (live.has(index) || !this.SLIDES[index]) return;
-      try {
-        live.set(index, this._mount(frames[index], index, vm));
-      } catch (err) {
-        console.warn("Wrapped animé : carte", index, err);
-      }
-    };
-    const destroy = () => {
+    // Un marqueur resté en place = la page a été tuée pendant cette carte
+    const left = this._ls("get", this._GUARD);
+    if (left !== null && Number.isFinite(+left)) {
+      const known = +(this._ls("get", this._FROM) ?? Infinity);
+      this._ls("set", this._FROM, Math.min(known, +left));
+    }
+    this._ls("remove", this._GUARD);
+    const staticFrom = () => +(this._ls("get", this._FROM) ?? Infinity);
+
+    // Démonte la carte vivante (aucune carte animée n'existe plus après)
+    const release = () => {
       live.forEach((v) => {
         v.stop();
         v.stage.remove();
       });
       live.clear();
+      this._ls("remove", this._GUARD);
+    };
+
+    const activate = (index) => {
+      if (live.has(index)) return;
+      release(); // l'ancienne carte est démontée AVANT de monter la suivante
+      if (!this.SLIDES[index] || index >= staticFrom()) return;
+      this._ls("set", this._GUARD, index);
+      try {
+        live.set(index, this._mount(frames[index], index, vm));
+      } catch (err) {
+        this._ls("remove", this._GUARD);
+        console.warn("Wrapped animé : carte", index, err);
+      }
+    };
+
+    // App passée en arrière-plan : ce n'est pas un plantage, on lève le marqueur
+    const onHide = () => {
+      if (document.visibilityState === "hidden") this._ls("remove", this._GUARD);
+    };
+    document.addEventListener("visibilitychange", onHide);
+
+    const destroy = () => {
+      release();
+      document.removeEventListener("visibilitychange", onHide);
       ro.disconnect();
     };
-    return { activate, destroy };
+    return { activate, release, destroy };
   },
 
   _mount(frame, index, vm) {

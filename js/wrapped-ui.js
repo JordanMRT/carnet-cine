@@ -101,13 +101,23 @@ const WrappedUI = {
           closest = i;
         }
       });
-      if (closest !== currentIndex) anim?.activate(closest);
+      // La carte qu'on quitte est démontée tout de suite (libère la mémoire pendant
+      // le glissement) ; la suivante n'est montée qu'une fois le scroll posé (ci-dessous).
+      if (closest !== currentIndex) anim?.release();
       currentIndex = closest;
       dots.forEach((d, i) => d.classList.toggle("active", i === closest));
     };
-    rail.addEventListener("scroll", () => requestAnimationFrame(updateActive));
+    // Montage différé : on attend ~150 ms sans scroll avant de monter la carte animée,
+    // pour ne pas démonter/monter pendant l'inertie du swipe (plantage iOS).
+    let settleTimer = 0;
+    rail.addEventListener("scroll", () => {
+      requestAnimationFrame(updateActive);
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => anim?.activate(currentIndex), 150);
+    });
 
     overlay.querySelector("#wrapped-close-btn").addEventListener("click", () => {
+      clearTimeout(settleTimer);
       anim?.destroy();
       overlay.remove();
     });
