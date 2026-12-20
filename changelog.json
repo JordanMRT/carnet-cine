@@ -1,8 +1,8 @@
 {
-  "version": "2026-12-19",
+  "version": "2026-12-20",
   "highlights": [
-    "What's new (v 2.9.3) ? 🍿",
-    "Se déconnecter est possible depuis les paramètres.",
+    "What's new (v 2.9.4) ? 🍿",
+    "Correctif d'un bug qui empêchait de voir le Wrapped correctement.",
     "Plus de stabilité en coulisses."
   ]
 }

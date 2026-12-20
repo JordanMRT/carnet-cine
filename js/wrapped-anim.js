@@ -34,7 +34,8 @@ const WrappedAnim = {
   // statique (l'export n'est pas concerné, il utilise toujours les canvas).
   // ponytail: pas de réactivation automatique, l'état se vide en effaçant les données du site.
   _GUARD: "ttb-wa-guard",
-  _FROM: "ttb-wa-static-from",
+  // Révision de l'allègement des cartes : la changer remet les cartes animées pour tout le monde.
+  _FROM: "ttb-wa-static-from-r2",
 
   _ls(op, key, val) {
     try {
@@ -398,6 +399,7 @@ const WrappedAnim = {
       ${this._perfHTML()}
       <div class="wa-eyebrow wa-rise" style="--d:.5s">Le chiffre de l'année</div>
       <div class="wa-wave" style="left:${waveX}px;top:${waveY}px"></div>
+      <div class="wa-bigglow" style="left:${waveX}px;top:${waveY}px"></div>
       <div class="wa-big" style="top:${bigTop}px">0</div>
       <p class="wa-lead wa-rise" style="--d:1.9s;top:${leadTop}px;white-space:nowrap">${this._linesHTML("heures passées devant des films et des séries", '700 54px "Unbounded", sans-serif', 960, 2)}</p>
       ${ticket}
@@ -411,6 +413,7 @@ const WrappedAnim = {
   _bigNumberStart(stage, vm) {
     const big = stage.querySelector(".wa-big");
     const wave = stage.querySelector(".wa-wave");
+    const glow = stage.querySelector(".wa-bigglow");
     const stats = [...stage.querySelectorAll(".wa-stat b")];
     const hours = vm.bigNumber.hours;
     const t0 = performance.now();
@@ -427,6 +430,7 @@ const WrappedAnim = {
         waved = true;
         big.classList.add("wa-done");
         wave.classList.add("wa-go");
+        glow.classList.add("wa-on");
       }
       let alive = k < 1;
       stats.forEach((el) => {

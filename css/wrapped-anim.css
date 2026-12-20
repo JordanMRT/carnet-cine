@@ -145,7 +145,8 @@
     background: linear-gradient(165deg, var(--bg) 0%, color-mix(in srgb, var(--bg), var(--coral) 8%) 60%, var(--bg) 100%);
     font-family: "Unbounded", sans-serif; color: var(--cream);
   }
-.wa-s1 .wa-glow { position: absolute; border-radius: 50%; pointer-events: none; filter: blur(70px); }
+/* ponytail: pas de filter: blur ici, le dégradé radial est déjà doux (le flou coûtait cher sur iOS) */
+.wa-s1 .wa-glow { position: absolute; border-radius: 50%; pointer-events: none; }
 .wa-s1 .wa-glow.wa-a { left: -200px; top: 300px; width: 900px; height: 900px;
     background: radial-gradient(circle, color-mix(in srgb, var(--coral) 22%, transparent), transparent 65%); animation: wa-s1-breathe 8s ease-in-out infinite alternate; }
 .wa-s1 .wa-glow.wa-b { right: -260px; bottom: -220px; width: 900px; height: 900px;
@@ -169,7 +170,7 @@
 .wa-s1 .wa-arc { fill: none; stroke: color-mix(in srgb, var(--coral) 62%, transparent); stroke-width: 6; stroke-linecap: round; }
 .wa-s1 .wa-sweep { border-radius: 50%; animation: wa-s1-spin 9s linear infinite;
     background: conic-gradient(from 0deg, transparent 0deg 232deg, color-mix(in srgb, var(--coral) 34%, transparent) 359deg, color-mix(in srgb, var(--coral) 80%, transparent) 360deg);
-    -webkit-mask: radial-gradient(circle, transparent 0 60px, #000 61px); mask: radial-gradient(circle, transparent 0 60px, #000 61px); }
+    /* ponytail: plus de mask (trou central de 60px) : un dégradé conique masqué qui tourne en continu est lourd sur iOS */ }
 .wa-s1 .wa-orbit { animation: wa-s1-spin var(--p) linear infinite; }
 .wa-s1 .wa-orbit.wa-rev { animation-direction: reverse; }
 .wa-s1 .wa-orbit i { position: absolute; left: 50%; top: calc(50% - var(--r)); width: var(--d); height: var(--d); margin: calc(var(--d) / -2) 0 0 calc(var(--d) / -2); border-radius: 50%;
@@ -183,12 +184,14 @@
 .wa-s1 .wa-big { position: absolute; left: 60px; top: 560px; font: 900 260px/260px "Unbounded", sans-serif; color: var(--coral); white-space: nowrap;
     opacity: 0; animation: wa-s1-bigIn .9s cubic-bezier(.2,.9,.2,1.15) .8s both; }
 @keyframes wa-s1-bigIn { from { opacity: 0; transform: translateY(70px) scale(.85); filter: blur(14px); } to { opacity: 1; transform: none; filter: blur(0); } }
-.wa-s1 .wa-big.wa-done { animation: wa-s1-bigIn .9s cubic-bezier(.2,.9,.2,1.15) .8s both, wa-s1-bigGlow 4s ease-in-out infinite alternate; }
-@keyframes wa-s1-bigGlow { from { text-shadow: 0 0 0 transparent; } to { text-shadow: 0 0 60px color-mix(in srgb, var(--coral) 55%, transparent); } }
-.wa-s1 .wa-wave { position: absolute; left: 330px; top: 690px; width: 120px; height: 120px; margin: -60px; border-radius: 50%; opacity: 0; pointer-events: none;
-    border: 5px solid var(--coral); }
+.wa-s1 .wa-bigglow { position: absolute; width: 900px; height: 520px; margin: -260px 0 0 -450px; border-radius: 50%; opacity: 0; pointer-events: none;
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--coral) 32%, transparent), transparent); }
+.wa-s1 .wa-bigglow.wa-on { animation: wa-s1-bigGlow 4s ease-in-out infinite alternate; }
+@keyframes wa-s1-bigGlow { from { opacity: 0; } to { opacity: 1; } }
+.wa-s1 .wa-wave { position: absolute; left: 330px; top: 690px; width: 1320px; height: 1320px; margin: -660px; border-radius: 50%; opacity: 0; pointer-events: none;
+    border: 55px solid var(--coral); }
 .wa-s1 .wa-wave.wa-go { animation: wa-s1-wave 1.6s cubic-bezier(.1,.7,.2,1) forwards; }
-@keyframes wa-s1-wave { 0% { opacity: .9; transform: scale(.3); } 100% { opacity: 0; transform: scale(11); } }
+@keyframes wa-s1-wave { 0% { opacity: .9; transform: scale(.0273); } 100% { opacity: 0; transform: scale(1); } }
 .wa-s1 .wa-lead { position: absolute; left: 60px; top: 800px; width: 960px; margin: 0; font: 700 54px/60px "Unbounded", sans-serif; color: var(--cream); }
 .wa-s1 .wa-ticket { position: absolute; left: 60px; top: 1000px; width: 960px; height: 290px; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; gap: 6px; padding: 0 76px;
     background: linear-gradient(135deg, color-mix(in srgb, var(--bg-elevated) 88%, var(--cream)), color-mix(in srgb, var(--bg-elevated) 92%, var(--sage)));
