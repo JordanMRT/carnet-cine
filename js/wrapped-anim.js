@@ -33,6 +33,7 @@ const WrappedAnim = {
   // suivante, la page a été tuée : cette carte et les suivantes restent en image
   // statique (l'export n'est pas concerné, il utilise toujours les canvas).
   // ponytail: pas de réactivation automatique, l'état se vide en effaçant les données du site.
+  _ON: "ttb-wa-on",
   _GUARD: "ttb-wa-guard",
   // Révision de l'allègement des cartes : la changer remet les cartes animées pour tout le monde.
   _FROM: "ttb-wa-static-from-r2",
@@ -51,6 +52,9 @@ const WrappedAnim = {
   // frames : les .wrapped-card-frame du carrousel (une par carte, dans l'ordre).
   // Retourne { activate(index), release(), destroy() }.
   attach(frames, vm) {
+    // Animations coupées par défaut : l'image canvas de chaque carte reste seule affichée.
+    // ponytail: interrupteur de secours tant que le plantage iOS n'est pas élucidé (voir _readFlag).
+    if (this._ls("get", this._ON) !== "1") return { activate() {}, release() {}, destroy() {} };
     const live = new Map(); // index → { stage, stop }
     const ro = new ResizeObserver((entries) => entries.forEach((e) => this._fit(e.target)));
     frames.forEach((f) => ro.observe(f));
@@ -801,3 +805,15 @@ const WrappedAnim = {
     ];
   },
 };
+
+// Test sur un appareil : ouvrir l'app avec ?wa=1 active les cartes animées (mémorisé), ?wa=0 les coupe.
+// Lu une seule fois au chargement du script, avant que l'app ne réécrive l'URL.
+(() => {
+  try {
+    const q = new URLSearchParams(location.search).get("wa");
+    if (q === "1") localStorage.setItem(WrappedAnim._ON, "1");
+    else if (q === "0") localStorage.removeItem(WrappedAnim._ON);
+  } catch {
+    // stockage indisponible : animations coupées
+  }
+})();
