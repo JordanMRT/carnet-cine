@@ -1680,7 +1680,7 @@ a.filter-btn { text-decoration: none; display: inline-flex; align-items: center;
   padding: .6em;
   text-align: center;
 }
-.stat-num { display: block; font-family: var(--font-display); font-size: 1.2rem; color: var(--mustard); text-transform: uppercase; }
+.stat-num { display: block; font-family: var(--font-display); font-size: 1.2rem; color: var(--mustard); text-transform: uppercase; font-variant-numeric: tabular-nums; }
 .stat-label { font-size: 0.7rem; color: var(--muted); }
 
 .stats-section { margin-bottom: 2.4rem; }
